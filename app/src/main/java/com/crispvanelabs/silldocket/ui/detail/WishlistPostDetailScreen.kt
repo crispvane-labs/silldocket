@@ -42,8 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.crispvanelabs.silldocket.data.blogger.BloggerApiV3Client
-import com.crispvanelabs.silldocket.data.blogger.BloggerDraftSyncResult
+import com.crispvanelabs.silldocket.data.markdown.MarkdownNoteCodec
 import com.crispvanelabs.silldocket.data.media.PrivateMediaStore
 import com.crispvanelabs.silldocket.data.media.SillDocketImageLoader
 import com.crispvanelabs.silldocket.domain.model.PostBlock
@@ -58,10 +57,8 @@ import kotlinx.coroutines.launch
 fun WishlistPostDetailScreen(
     post: WishlistPost,
     mediaStore: PrivateMediaStore,
-    canSyncToBlogger: Boolean,
     onBack: () -> Unit,
     onTogglePin: () -> Unit,
-    onSyncDraftToBlogger: suspend () -> Result<BloggerDraftSyncResult>,
     onAddTextBlock: (PostBlockType, String) -> Unit,
     onAttachPhoto: suspend (Uri) -> Result<Unit>,
     onAttachPdf: suspend (Uri) -> Result<Unit>,
@@ -80,8 +77,6 @@ fun WishlistPostDetailScreen(
     var blockInput by remember { mutableStateOf("") }
     var blockError by remember { mutableStateOf<String?>(null) }
     var isImportingMedia by remember { mutableStateOf(false) }
-    var isSyncingBlogger by remember { mutableStateOf(false) }
-    var bloggerSyncBanner by remember { mutableStateOf<String?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -263,67 +258,24 @@ fun WishlistPostDetailScreen(
                             }
                         }
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SillDocketButton(
-                                label = "Open Product Link",
-                                onClick = {
-                                    if (WishlistValidators.isSafeWebUrl(post.productUrl)) {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse(post.productUrl))
-                                            )
-                                        }
+                        Text(
+                            text = "Markdown Note: ${MarkdownNoteCodec.buildFileName(post)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fgColor
+                        )
+
+                        SillDocketButton(
+                            label = "Open Product Link",
+                            onClick = {
+                                if (WishlistValidators.isSafeWebUrl(post.productUrl)) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(post.productUrl))
+                                        )
                                     }
                                 }
-                            )
-                            if (canSyncToBlogger) {
-                                val alreadySynced = !post.bloggerPostId.isNullOrBlank()
-                                SillDocketButton(
-                                    label = when {
-                                        isSyncingBlogger -> "Syncing Draft..."
-                                        alreadySynced -> "Synced Draft (Update)"
-                                        else -> "Save Draft to Blogger"
-                                    },
-                                    isSelected = alreadySynced || isSyncingBlogger,
-                                    enabled = !isSyncingBlogger,
-                                    onClick = {
-                                        scope.launch {
-                                            isSyncingBlogger = true
-                                            bloggerSyncBanner = null
-                                            val result = onSyncDraftToBlogger()
-                                            isSyncingBlogger = false
-                                            bloggerSyncBanner = result.fold(
-                                                onSuccess = { "Private Blogger draft saved (isDraft=true). Review in Blogger Dashboard." },
-                                                onFailure = { "Blogger sync failed: ${it.message}" }
-                                            )
-                                        }
-                                    }
-                                )
                             }
-                            post.bloggerBlogId?.takeIf { it.isNotBlank() }?.let { blogId ->
-                                SillDocketButton(
-                                    label = "Open Blogger Dashboard",
-                                    onClick = {
-                                        val dashUrl = BloggerApiV3Client.dashboardUrlForBlog(blogId)
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dashUrl)))
-                                        }
-                                    }
-                                )
-                            }
-                        }
-
-                        bloggerSyncBanner?.let { banner ->
-                            Text(
-                                text = banner,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = fgColor
-                            )
-                        }
+                        )
                     }
                 }
             }

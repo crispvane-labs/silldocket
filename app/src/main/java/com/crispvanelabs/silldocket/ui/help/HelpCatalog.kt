@@ -18,14 +18,14 @@ object HelpCatalog {
         HelpTopic(
             id = "about",
             title = "About",
-            summary = "Version, local-first architecture, and brand notice.",
-            body = "SillDocket (v0.1.0) is a privacy-first, local-first Android wishlist app built around a Blogger-style mixed-media post architecture. All wishlist posts, tags, target buy dates, and private filenotes stay on your device by default with zero tracking, zero ads, and zero mandatory accounts.\n\nPublic documentation & privacy pages: https://crispvanelabs.com/silldocket"
+            summary = "Version, Markdown-first architecture, and brand notice.",
+            body = "SillDocket (v0.2.0) is a privacy-first, Markdown-first Android wishlist app. Every saved product link and its metadata, tags, target buy date, and filenotes are stored as a portable Markdown (.md) note in your Documents/SillDocket folder (or an alternate folder such as Google Drive with live bi-directional sync).\n\nPublic documentation & privacy pages: https://crispvanelabs.com/silldocket"
         ),
         HelpTopic(
             id = "features_usage",
             title = "Features and Usage guide",
-            summary = "Saving product links, mixed-media filenotes, pinning, sorting, filtering, and backups.",
-            body = "• Paste or Share Product Links: Paste an Amazon or any retail URL in the top box, or share a product directly from Chrome or shopping apps to SillDocket. Metadata is fetched on-device; if a store limits automated previews, confirm or enter the price and details in the pre-filled composer.\n\n• Mixed-Media Filenotes: Open any post's Filenotes to add headings, notes, bullets, interactive checklists, reference links, EXIF-stripped local photos, and private PDF attachments.\n\n• Pinning, Sorting & Filtering: Pin priority items so they stay at the top across A–Z, Z–A, Recency, Target Date, and Price sort orders. Combine Boolean queries with multi-facet Tag, Merchant, and Currency filters.\n\n• Settings & Backups: Switch Light/Dark/Auto modes, assign optional hardware-keyboard shortcuts, or export/import local JSON and Blogger HTML backups in Settings."
+            summary = "Saving product links, Markdown notes, Tags window, filenotes, search, sorting, and live sync.",
+            body = "• Paste or Share Product Links: Paste an Amazon or any retail URL in the top box, or share a product directly from Chrome or shopping apps to SillDocket. Metadata is fetched on-device and saved immediately as a Markdown (.md) note.\n\n• Mixed-Media Filenotes: Open any item's Filenotes to add headings, notes, bullets, interactive checklists, reference links, EXIF-stripped local photos, and private PDF attachments.\n\n• Search, Tags, Sort & Filters: Tap Search to run Boolean and operator queries, tap Tags to open the dedicated Tags window (browse item counts, filter, rename, or delete tags), and pin priority items to stay at the top.\n\n• Markdown Folder & Live Sync: In Settings, choose any alternate folder (including Google Drive via Android's folder picker) for live bi-directional Markdown sync, switch Light/Dark/Auto modes, or assign optional hardware-keyboard shortcuts."
         ),
         HelpTopic(
             id = "legal_licenses",
@@ -36,8 +36,8 @@ object HelpCatalog {
         HelpTopic(
             id = "privacy_security",
             title = "Privacy & Security",
-            summary = "Zero-PII local storage, EXIF stripping, and APP 1.7–1.9 disclosure.",
-            body = "• Zero-PII Default: SillDocket collects no personal data, analytics, advertising IDs, or crash telemetry.\n\n• EXIF Metadata Stripping: Photos attached to your filenotes are re-encoded locally so GPS coordinates and camera metadata are stripped.\n\n• Automated Decision-Making (Australian Privacy Act APP 1.7–1.9): SillDocket does not perform automated decision-making using personal information.\n\n• Deletion: Clearing app data or uninstalling SillDocket permanently removes all local posts and attachments."
+            summary = "Zero-PII local Markdown storage, EXIF stripping, and APP 1.7–1.9 disclosure.",
+            body = "• Zero-PII Default: SillDocket collects no personal data, analytics, advertising IDs, or crash telemetry.\n\n• EXIF Metadata Stripping: Photos attached to your filenotes are re-encoded locally so GPS coordinates and camera metadata are stripped.\n\n• Automated Decision-Making (Australian Privacy Act APP 1.7–1.9): SillDocket does not perform automated decision-making using personal information.\n\n• Deletion: Deleting items removes their local database entries and Markdown (.md) notes. Uninstalling SillDocket removes all app-scoped data."
         ),
         HelpTopic(
             id = "report_concern",
@@ -49,7 +49,7 @@ object HelpCatalog {
             id = "third_party_notices",
             title = "Third Party Notices & Consent",
             summary = "Open-source libraries and user-initiated network consent.",
-            body = "SillDocket uses open-source libraries including Kotlin, AndroidX Jetpack Compose, Room, DataStore, OkHttp, Jsoup, and Coil under the Apache License 2.0 and MIT License.\n\nNetwork requests occur only when you explicitly paste/share a product URL to fetch public metadata or when you explicitly authorize optional Blogger.com Draft Sync."
+            body = "SillDocket uses open-source libraries including Kotlin, AndroidX Jetpack Compose, Room, DataStore, DocumentFile, OkHttp, Jsoup, and Coil under the Apache License 2.0 and MIT License.\n\nNetwork requests occur only when you explicitly paste or share a product URL to fetch public page metadata."
         )
     )
 

@@ -1,5 +1,6 @@
 package com.crispvanelabs.silldocket.ui.settings
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,9 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
 import com.crispvanelabs.silldocket.data.backup.WishlistBackupCodec
-import com.crispvanelabs.silldocket.data.blogger.BloggerBlogSummary
-import com.crispvanelabs.silldocket.data.blogger.BloggerSyncConfig
+import com.crispvanelabs.silldocket.data.prefs.MarkdownStorageConfig
 import com.crispvanelabs.silldocket.data.prefs.ShortcutAction
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
@@ -52,18 +53,17 @@ fun SettingsScreen(
     currentThemeMode: ThemeMode,
     shortcuts: Map<ShortcutAction, String?>,
     posts: List<WishlistPost>,
-    bloggerConfig: BloggerSyncConfig,
-    availableBlogs: List<BloggerBlogSummary>,
-    bloggerStatusMessage: String?,
+    storageConfig: MarkdownStorageConfig,
+    markdownSyncStatus: String?,
     onBack: () -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onUpdateShortcut: (ShortcutAction, String?) -> Unit,
     onClearAllShortcuts: () -> Unit,
     onImportPosts: suspend (List<WishlistPost>) -> Int,
-    onStartBloggerConnect: (clientId: String) -> Unit,
-    onRefreshBloggerBlogs: () -> Unit,
-    onSelectBloggerBlog: (BloggerBlogSummary) -> Unit,
-    onDisconnectBlogger: () -> Unit,
+    onSelectAlternateFolder: (treeUri: String, label: String) -> Unit,
+    onResetDefaultFolder: () -> Unit,
+    onToggleLiveSync: (Boolean) -> Unit,
+    onSyncNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val bgColor = MaterialTheme.colorScheme.background
@@ -74,10 +74,23 @@ fun SettingsScreen(
     var shortcutPanelOpen by remember { mutableStateOf(false) }
     var editingAction by remember { mutableStateOf<ShortcutAction?>(null) }
     var shortcutDraft by remember { mutableStateOf("") }
-    var clientIdDraft by remember(bloggerConfig.oauthClientId) {
-        mutableStateOf(bloggerConfig.oauthClientId)
-    }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            val label = runCatching {
+                DocumentFile.fromTreeUri(context, treeUri)?.name
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: treeUri.lastPathSegment ?: "Selected Folder"
+            onSelectAlternateFolder(treeUri.toString(), label)
+            statusMessage = "Switched Markdown notes folder to \"$label\" and started bi-directional sync."
+        }
+    }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -93,29 +106,8 @@ fun SettingsScreen(
                     }
                 }
                 statusMessage = result.fold(
-                    onSuccess = { "Exported ${posts.size} wishlist posts to JSON backup." },
+                    onSuccess = { "Exported ${posts.size} wishlist notes to JSON backup." },
                     onFailure = { "Export failed: ${it.message}" }
-                )
-            }
-        }
-    }
-
-    val exportHtmlLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/html")
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                val html = WishlistBackupCodec.exportToBloggerHtmlArchive(posts)
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(html.toByteArray(Charsets.UTF_8))
-                        } ?: error("Unable to open destination file.")
-                    }
-                }
-                statusMessage = result.fold(
-                    onSuccess = { "Exported ${posts.size} wishlist posts to Blogger HTML archive." },
-                    onFailure = { "HTML export failed: ${it.message}" }
                 )
             }
         }
@@ -138,7 +130,7 @@ fun SettingsScreen(
                         WishlistBackupCodec.importFromJson(raw).fold(
                             onSuccess = { parsed ->
                                 val count = onImportPosts(parsed)
-                                statusMessage = "Imported $count wishlist posts from JSON backup."
+                                statusMessage = "Imported $count wishlist notes and synced Markdown files."
                             },
                             onFailure = { err ->
                                 statusMessage = "Import failed: invalid backup file (${err.message})."
@@ -253,6 +245,73 @@ fun SettingsScreen(
                                     onClick = { onSelectThemeMode(mode) }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            item(key = "markdown_storage_card") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.5.dp, fgColor)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Markdown Notes Folder & Live Sync",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = fgColor
+                        )
+                        Text(
+                            text = "SillDocket stores one Markdown (.md) note per wishlist product link with full YAML metadata and filenotes. Defaults to Documents/SillDocket, or choose any alternate folder (such as Google Drive) for live bi-directional sync.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = fgColor
+                        )
+                        Text(
+                            text = "Active Folder: ${storageConfig.activeFolderDisplayName}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = fgColor
+                        )
+                        markdownSyncStatus?.let { syncMsg ->
+                            Text(
+                                text = syncMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgColor
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SillDocketButton(
+                                label = "Choose Alternate Folder",
+                                onClick = { folderPickerLauncher.launch(null) }
+                            )
+                            if (storageConfig.isUsingAlternateFolder) {
+                                SillDocketButton(
+                                    label = "Use Default Documents Folder",
+                                    onClick = {
+                                        onResetDefaultFolder()
+                                        statusMessage = "Switched back to default Documents/SillDocket folder."
+                                    }
+                                )
+                            }
+                            SillDocketButton(
+                                label = if (storageConfig.liveSyncEnabled) "Live Bi-Directional Sync" else "Enable Live Sync",
+                                isSelected = storageConfig.liveSyncEnabled,
+                                onClick = { onToggleLiveSync(!storageConfig.liveSyncEnabled) }
+                            )
+                            SillDocketButton(
+                                label = "Sync Now",
+                                onClick = onSyncNow
+                            )
                         }
                     }
                 }
@@ -381,13 +440,13 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Local Backup & Export",
+                            text = "Local JSON Backup",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = fgColor
                         )
                         Text(
-                            text = "Export your local wishlist as a portable JSON backup or Blogger-compatible HTML archive, or import a previous JSON backup.",
+                            text = "Export a single-file JSON snapshot of your wishlist or import a previous JSON backup.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = fgColor
                         )
@@ -400,108 +459,9 @@ fun SettingsScreen(
                                 onClick = { exportJsonLauncher.launch("silldocket-backup.json") }
                             )
                             SillDocketButton(
-                                label = "Export Blogger HTML",
-                                onClick = { exportHtmlLauncher.launch("silldocket-blogger-export.html") }
-                            )
-                            SillDocketButton(
                                 label = "Import JSON",
                                 onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/plain")) }
                             )
-                        }
-                    }
-                }
-            }
-
-            item(key = "blogger_sync_card") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = bgColor,
-                    border = BorderStroke(1.5.dp, fgColor)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Optional Blogger.com Draft Sync",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = fgColor
-                        )
-                        Text(
-                            text = "100% optional. Uses OAuth 2.0 PKCE with Android Keystore encryption to save private drafts (isDraft = true) to your own Blogger account. Never auto-publishes live posts or re-hosts merchant images.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = fgColor
-                        )
-                        bloggerStatusMessage?.let { bMsg ->
-                            Text(
-                                text = bMsg,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = fgColor
-                            )
-                        }
-
-                        if (!bloggerConfig.isConnected) {
-                            OutlinedTextField(
-                                value = clientIdDraft,
-                                onValueChange = { clientIdDraft = it },
-                                label = { Text("Google Cloud Android OAuth Client ID") },
-                                singleLine = true,
-                                colors = textFieldColors,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            SillDocketButton(
-                                label = "Connect Blogger (OAuth PKCE)",
-                                onClick = {
-                                    if (clientIdDraft.trim().isEmpty()) {
-                                        statusMessage = "Enter your Google Cloud Android OAuth Client ID before connecting."
-                                    } else {
-                                        onStartBloggerConnect(clientIdDraft.trim())
-                                    }
-                                }
-                            )
-                        } else {
-                            Text(
-                                text = "Connected · Active Blog: ${bloggerConfig.selectedBlogName ?: "None selected"}",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = fgColor
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                SillDocketButton(
-                                    label = "Refresh Blogs",
-                                    onClick = onRefreshBloggerBlogs
-                                )
-                                SillDocketButton(
-                                    label = "Disconnect & Wipe Tokens",
-                                    onClick = onDisconnectBlogger
-                                )
-                            }
-                            if (availableBlogs.isNotEmpty()) {
-                                Text(
-                                    text = "Select Target Blog (Drafts Only)",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fgColor
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    availableBlogs.forEach { blog ->
-                                        SillDocketButton(
-                                            label = blog.name,
-                                            isSelected = bloggerConfig.selectedBlogId == blog.id,
-                                            onClick = { onSelectBloggerBlog(blog) }
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }

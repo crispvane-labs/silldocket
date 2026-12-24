@@ -3,7 +3,7 @@
 SillDocket uses the following open-source libraries:
 
 - **Kotlin Standard Library & Compiler** (`2.1.20`) — Apache License 2.0
-- **AndroidX Core KTX, Activity Compose, Lifecycle Runtime, Compose UI / Material 3, Room, DataStore** — Apache License 2.0
+- **AndroidX Core KTX, Activity Compose, Lifecycle Runtime, Compose UI / Material 3, Room, DataStore, DocumentFile** — Apache License 2.0
 - **OkHttp (`com.squareup.okhttp3:okhttp:4.12.0`)** — Apache License 2.0
 - **Jsoup (`org.jsoup:jsoup:1.18.3`)** — MIT License
 - **Coil Compose (`io.coil-kt:coil-compose:2.7.0`)** — Apache License 2.0

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,8 +69,11 @@ fun WishlistFeedScreen(
     posts: List<WishlistPost>,
     pendingSharePayload: ExtractedSharePayload?,
     externalNewPostTrigger: Int = 0,
+    externalTagFilter: String? = null,
+    onConsumeExternalTagFilter: () -> Unit = {},
     onConsumeSharePayload: () -> Unit,
     onFetchLinkMetadata: suspend (url: String, fallbackTitle: String?) -> ParsedProductMetadata,
+    onOpenTags: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenSettings: () -> Unit,
     onSavePost: (WishlistPostDraft) -> Unit,
@@ -79,13 +85,15 @@ fun WishlistFeedScreen(
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
 
     var pasteUrlInput by remember { mutableStateOf("") }
     var pasteError by remember { mutableStateOf<String?>(null) }
     var isFetchingLink by remember { mutableStateOf(false) }
 
-    var searchQuery by remember { mutableStateOf("") }
+    var searchInput by remember { mutableStateOf("") }
+    var activeSearchQuery by remember { mutableStateOf("") }
     var sortOption by remember { mutableStateOf(SortOption.RECENCY_NEWEST) }
     var filterState by remember { mutableStateOf(FilterState()) }
     var sortPanelExpanded by remember { mutableStateOf(false) }
@@ -106,13 +114,20 @@ fun WishlistFeedScreen(
         posts.mapNotNull { it.price?.currencyCode }.distinct().sorted()
     }
 
-    val visiblePosts = remember(posts, searchQuery, filterState, sortOption) {
+    val visiblePosts = remember(posts, activeSearchQuery, filterState, sortOption) {
         SearchQueryEngine.applySearchFilterAndSort(
             posts = posts,
-            query = searchQuery,
+            query = activeSearchQuery,
             filterState = filterState,
             sortOption = sortOption
         )
+    }
+
+    LaunchedEffect(externalTagFilter) {
+        if (!externalTagFilter.isNullOrBlank()) {
+            filterState = filterState.copy(selectedTags = setOf(externalTagFilter))
+            onConsumeExternalTagFilter()
+        }
     }
 
     fun triggerLinkIngest(url: String, fallbackTitle: String?) {
@@ -280,10 +295,20 @@ fun WishlistFeedScreen(
                             color = fgColor
                         )
                         OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            value = searchInput,
+                            onValueChange = {
+                                searchInput = it
+                                activeSearchQuery = it
+                            },
                             label = { Text("Boolean & operators: AND, OR, NOT, \"phrase\", tag:, store:, price:, before:") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    activeSearchQuery = searchInput.trim()
+                                    keyboardController?.hide()
+                                }
+                            ),
                             colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -291,6 +316,18 @@ fun WishlistFeedScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            SillDocketButton(
+                                label = "Search",
+                                isSelected = activeSearchQuery.isNotBlank(),
+                                onClick = {
+                                    activeSearchQuery = searchInput.trim()
+                                    keyboardController?.hide()
+                                }
+                            )
+                            SillDocketButton(
+                                label = if (availableTags.isEmpty()) "Tags" else "Tags (${availableTags.size})",
+                                onClick = onOpenTags
+                            )
                             SillDocketButton(
                                 label = "Sort: ${sortOption.displayLabel}",
                                 isSelected = sortPanelExpanded,
@@ -307,11 +344,12 @@ fun WishlistFeedScreen(
                                     if (filterPanelExpanded) sortPanelExpanded = false
                                 }
                             )
-                            if (searchQuery.isNotBlank() || !filterState.isEmpty) {
+                            if (searchInput.isNotBlank() || activeSearchQuery.isNotBlank() || !filterState.isEmpty) {
                                 SillDocketButton(
                                     label = "Clear All",
                                     onClick = {
-                                        searchQuery = ""
+                                        searchInput = ""
+                                        activeSearchQuery = ""
                                         filterState = FilterState()
                                     }
                                 )
@@ -514,7 +552,8 @@ fun WishlistFeedScreen(
                             SillDocketButton(
                                 label = "Clear Search & Filters",
                                 onClick = {
-                                    searchQuery = ""
+                                    searchInput = ""
+                                    activeSearchQuery = ""
                                     filterState = FilterState()
                                 }
                             )

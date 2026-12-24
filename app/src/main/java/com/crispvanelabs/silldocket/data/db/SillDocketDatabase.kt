@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PostTagCrossRef::class,
         PostBlockEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SillDocketDatabase : RoomDatabase() {
@@ -58,6 +58,47 @@ abstract class SillDocketDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `wishlist_posts_new` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `productUrl` TEXT NOT NULL,
+                        `merchantName` TEXT NOT NULL,
+                        `imageUrl` TEXT,
+                        `priceMinorUnits` INTEGER,
+                        `priceScale` INTEGER,
+                        `currencyCode` TEXT,
+                        `targetBuyDateEpochDay` INTEGER,
+                        `isPinned` INTEGER NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        `markdownFileName` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `wishlist_posts_new` (
+                        `id`, `title`, `productUrl`, `merchantName`, `imageUrl`,
+                        `priceMinorUnits`, `priceScale`, `currencyCode`,
+                        `targetBuyDateEpochDay`, `isPinned`, `createdAtEpochMs`, `updatedAtEpochMs`, `markdownFileName`
+                    )
+                    SELECT
+                        `id`, `title`, `productUrl`, `merchantName`, `imageUrl`,
+                        `priceMinorUnits`, `priceScale`, `currencyCode`,
+                        `targetBuyDateEpochDay`, `isPinned`, `createdAtEpochMs`, `updatedAtEpochMs`, NULL
+                    FROM `wishlist_posts`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `wishlist_posts`")
+                db.execSQL("ALTER TABLE `wishlist_posts_new` RENAME TO `wishlist_posts`")
+            }
+        }
+
         fun getInstance(context: Context): SillDocketDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -65,7 +106,7 @@ abstract class SillDocketDatabase : RoomDatabase() {
                     SillDocketDatabase::class.java,
                     "silldocket.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

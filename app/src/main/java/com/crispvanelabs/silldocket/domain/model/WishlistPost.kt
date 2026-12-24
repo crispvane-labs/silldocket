@@ -93,9 +93,7 @@ data class WishlistPost(
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val blocks: List<PostBlock> = emptyList(),
-    val bloggerPostId: String? = null,
-    val bloggerBlogId: String? = null,
-    val lastSyncedAtEpochMs: Long? = null
+    val markdownFileName: String? = null
 )
 
 object WishlistValidators {

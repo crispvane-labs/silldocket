@@ -134,7 +134,7 @@ object SearchQueryEngine {
 
     private fun isKnownField(field: String): Boolean {
         return field in setOf(
-            "tag", "store", "merchant", "currency", "price", "before", "after", "pinned", "has", "synced"
+            "tag", "store", "merchant", "currency", "price", "before", "after", "pinned", "has"
         )
     }
 
@@ -254,11 +254,6 @@ object SearchQueryEngine {
             "pinned" -> when (value) {
                 "true", "yes", "1" -> post.isPinned
                 "false", "no", "0" -> !post.isPinned
-                else -> false
-            }
-            "synced" -> when (value) {
-                "true", "yes", "1" -> !post.bloggerPostId.isNullOrBlank()
-                "false", "no", "0" -> post.bloggerPostId.isNullOrBlank()
                 else -> false
             }
             "has" -> when (value) {

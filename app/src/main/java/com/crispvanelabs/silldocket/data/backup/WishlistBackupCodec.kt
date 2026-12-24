@@ -1,6 +1,5 @@
 package com.crispvanelabs.silldocket.data.backup
 
-import com.crispvanelabs.silldocket.data.blogger.BloggerHtmlCodec
 import com.crispvanelabs.silldocket.domain.model.PostBlock
 import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
@@ -141,19 +140,5 @@ object WishlistBackupCodec {
             }
             imported
         }
-    }
-
-    fun exportToBloggerHtmlArchive(posts: List<WishlistPost>): String {
-        val sb = StringBuilder()
-        sb.append("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
-        sb.append("  <meta charset=\"UTF-8\" />\n")
-        sb.append("  <title>SillDocket Wishlist Export</title>\n")
-        sb.append("</head>\n<body>\n")
-        sb.append("  <h1>SillDocket Wishlist Export</h1>\n")
-        posts.forEach { post ->
-            sb.append(BloggerHtmlCodec.toBloggerHtml(post)).append("\n<hr />\n")
-        }
-        sb.append("</body>\n</html>")
-        return sb.toString()
     }
 }

@@ -1,7 +1,6 @@
 package com.crispvanelabs.silldocket
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.ComponentActivity
@@ -11,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEvent
@@ -28,16 +29,14 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import com.crispvanelabs.silldocket.data.blogger.BloggerApiV3Client
-import com.crispvanelabs.silldocket.data.blogger.BloggerBlogSummary
-import com.crispvanelabs.silldocket.data.blogger.BloggerDraftSyncResult
-import com.crispvanelabs.silldocket.data.blogger.BloggerSyncConfig
-import com.crispvanelabs.silldocket.data.blogger.BloggerSyncStore
 import com.crispvanelabs.silldocket.data.db.SillDocketDatabase
 import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
 import com.crispvanelabs.silldocket.data.ingest.ProductLinkFetcher
 import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
+import com.crispvanelabs.silldocket.data.markdown.MarkdownFolderSyncEngine
 import com.crispvanelabs.silldocket.data.media.PrivateMediaStore
+import com.crispvanelabs.silldocket.data.prefs.MarkdownStorageConfig
+import com.crispvanelabs.silldocket.data.prefs.MarkdownStoragePreferencesRepository
 import com.crispvanelabs.silldocket.data.prefs.ShortcutAction
 import com.crispvanelabs.silldocket.data.prefs.ShortcutPreferencesRepository
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
@@ -48,25 +47,22 @@ import com.crispvanelabs.silldocket.ui.detail.WishlistPostDetailScreen
 import com.crispvanelabs.silldocket.ui.feed.WishlistFeedScreen
 import com.crispvanelabs.silldocket.ui.help.HelpScreen
 import com.crispvanelabs.silldocket.ui.settings.SettingsScreen
+import com.crispvanelabs.silldocket.ui.tags.TagsScreen
 import com.crispvanelabs.silldocket.ui.theme.SillDocketTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private enum class AppDestination {
     FEED,
     DETAIL,
+    TAGS,
     SETTINGS,
     HELP
 }
 
-private data class OAuthCallbackPayload(
-    val code: String?,
-    val state: String?,
-    val error: String?
-)
-
 class MainActivity : ComponentActivity() {
     private var incomingSharePayload by mutableStateOf<ExtractedSharePayload?>(null)
-    private var incomingOAuthCallback by mutableStateOf<OAuthCallbackPayload?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,110 +72,73 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefsRepo = remember { ThemePreferencesRepository(applicationContext) }
             val shortcutRepo = remember { ShortcutPreferencesRepository(applicationContext) }
-            val bloggerStore = remember { BloggerSyncStore(applicationContext) }
-            val bloggerClient = remember { BloggerApiV3Client() }
+            val storagePrefs = remember { MarkdownStoragePreferencesRepository(applicationContext) }
+            val markdownSync = remember { MarkdownFolderSyncEngine(applicationContext, storagePrefs) }
             val mediaStore = remember { PrivateMediaStore(applicationContext) }
             val wishlistRepo = remember {
                 WishlistRepository(
                     dao = SillDocketDatabase.getInstance(applicationContext).wishlistDao(),
-                    mediaStore = mediaStore
+                    mediaStore = mediaStore,
+                    markdownSync = markdownSync
                 )
             }
             val linkFetcher = remember { ProductLinkFetcher() }
 
             val themeMode by prefsRepo.themeMode.collectAsState(initial = ThemeMode.AUTO)
             val shortcuts by shortcutRepo.shortcuts.collectAsState(initial = ShortcutAction.defaultMap())
-            val bloggerConfig by bloggerStore.config.collectAsState(
-                initial = BloggerSyncConfig("", false, null, null)
+            val storageConfig by storagePrefs.config.collectAsState(
+                initial = MarkdownStorageConfig(null, null, true)
             )
             val posts by wishlistRepo.posts.collectAsState(initial = emptyList())
+            val latestPosts by rememberUpdatedState(posts)
             val scope = rememberCoroutineScope()
 
             var destination by remember { mutableStateOf(AppDestination.FEED) }
             var selectedPostId by remember { mutableStateOf<String?>(null) }
             var newPostShortcutTrigger by remember { mutableIntStateOf(0) }
-            var availableBlogs by remember { mutableStateOf<List<BloggerBlogSummary>>(emptyList()) }
-            var bloggerStatusMessage by remember { mutableStateOf<String?>(null) }
+            var externalTagFilter by remember { mutableStateOf<String?>(null) }
+            var markdownSyncStatus by remember { mutableStateOf<String?>(null) }
 
-            suspend fun resolveValidAccessToken(): Result<String> {
-                val currentToken = bloggerStore.getAccessToken()
-                    ?: return Result.failure(IllegalStateException("Blogger account is not connected."))
-                if (!bloggerStore.isTokenExpired()) return Result.success(currentToken)
-                val refreshToken = bloggerStore.getRefreshToken()
-                    ?: return Result.failure(IllegalStateException("Session expired. Reconnect Blogger in Settings."))
-                return bloggerClient.refreshAccessToken(bloggerConfig.oauthClientId, refreshToken)
-                    .map { refreshed ->
-                        bloggerStore.saveTokens(
-                            accessToken = refreshed.accessToken,
-                            refreshToken = refreshed.refreshToken,
-                            expiresInSeconds = refreshed.expiresInSeconds
-                        )
-                        refreshed.accessToken
+            suspend fun runBidirectionalSync() {
+                markdownSync.syncBidirectionally(
+                    localPosts = latestPosts,
+                    onUpsertFromMarkdown = { parsed -> wishlistRepo.upsertFromMarkdownSync(parsed) },
+                    onRecordMarkdownFileName = { postId, fileName ->
+                        wishlistRepo.recordMarkdownFileName(postId, fileName)
                     }
-            }
-
-            fun loadBlogs() {
-                scope.launch {
-                    bloggerStatusMessage = "Loading your Blogger blogs..."
-                    val tokenResult = resolveValidAccessToken()
-                    tokenResult.fold(
-                        onSuccess = { token ->
-                            bloggerClient.listUserBlogs(token).fold(
-                                onSuccess = { blogs ->
-                                    availableBlogs = blogs
-                                    bloggerStatusMessage = if (blogs.isEmpty()) {
-                                        "Connected, but no blogs were found on this Blogger account."
-                                    } else {
-                                        "Loaded ${blogs.size} blog(s). Select one below for private draft sync."
-                                    }
-                                },
-                                onFailure = { err ->
-                                    bloggerStatusMessage = err.message ?: "Failed to load blogs."
-                                }
-                            )
-                        },
-                        onFailure = { err ->
-                            bloggerStatusMessage = err.message ?: "Authentication required."
-                        }
-                    )
-                }
-            }
-
-            LaunchedEffect(incomingOAuthCallback) {
-                val callback = incomingOAuthCallback ?: return@LaunchedEffect
-                incomingOAuthCallback = null
-                destination = AppDestination.SETTINGS
-
-                if (!callback.error.isNullOrBlank()) {
-                    bloggerStatusMessage = "Blogger authorization cancelled or denied (${callback.error})."
-                    return@LaunchedEffect
-                }
-                val code = callback.code
-                val pkce = bloggerStore.consumePendingPkce()
-                if (code.isNullOrBlank() || pkce == null || pkce.third != callback.state) {
-                    bloggerStatusMessage = "OAuth state mismatch or missing authorization code. Please retry."
-                    return@LaunchedEffect
-                }
-
-                bloggerStatusMessage = "Completing Blogger OAuth 2.0 PKCE handshake..."
-                bloggerClient.exchangeAuthorizationCode(
-                    clientId = pkce.first,
-                    authCode = code,
-                    codeVerifier = pkce.second
                 ).fold(
-                    onSuccess = { tokenResult ->
-                        bloggerStore.saveTokens(
-                            accessToken = tokenResult.accessToken,
-                            refreshToken = tokenResult.refreshToken,
-                            expiresInSeconds = tokenResult.expiresInSeconds
-                        )
-                        bloggerStatusMessage = "Connected to Blogger. Loading your blogs..."
-                        loadBlogs()
+                    onSuccess = { report ->
+                        markdownSyncStatus = "Synced (${report.totalMarkdownFiles} .md notes · +${report.writtenCount} written / +${report.importedCount} imported)"
                     },
                     onFailure = { err ->
-                        bloggerStatusMessage = err.message ?: "OAuth token exchange failed."
+                        markdownSyncStatus = "Sync warning: ${err.message}"
                     }
                 )
+            }
+
+            // Live bi-directional folder watcher for default Documents/SillDocket folder
+            DisposableEffect(storageConfig.liveSyncEnabled, storageConfig.isUsingAlternateFolder) {
+                val observer = if (storageConfig.liveSyncEnabled && !storageConfig.isUsingAlternateFolder) {
+                    markdownSync.createLocalFolderObserver {
+                        scope.launch { runBidirectionalSync() }
+                    }.also { it.startWatching() }
+                } else {
+                    null
+                }
+                onDispose {
+                    observer?.stopWatching()
+                }
+            }
+
+            // Near-real-time bi-directional foreground sync loop (supports Google Drive & SAF folders)
+            LaunchedEffect(storageConfig.liveSyncEnabled, storageConfig.customTreeUri) {
+                runBidirectionalSync()
+                if (storageConfig.liveSyncEnabled) {
+                    while (isActive) {
+                        delay(1500L)
+                        runBidirectionalSync()
+                    }
+                }
             }
 
             val isDark = when (themeMode) {
@@ -236,14 +195,29 @@ class MainActivity : ComponentActivity() {
                         }
                 ) {
                     when (destination) {
+                        AppDestination.TAGS -> {
+                            TagsScreen(
+                                posts = posts,
+                                onBack = { destination = AppDestination.FEED },
+                                onSelectTagToFilterFeed = { tagName ->
+                                    externalTagFilter = tagName
+                                    destination = AppDestination.FEED
+                                },
+                                onRenameTag = { oldName, newName ->
+                                    scope.launch { wishlistRepo.renameTag(oldName, newName) }
+                                },
+                                onDeleteTag = { tagName ->
+                                    scope.launch { wishlistRepo.deleteTag(tagName) }
+                                }
+                            )
+                        }
                         AppDestination.SETTINGS -> {
                             SettingsScreen(
                                 currentThemeMode = themeMode,
                                 shortcuts = shortcuts,
                                 posts = posts,
-                                bloggerConfig = bloggerConfig,
-                                availableBlogs = availableBlogs,
-                                bloggerStatusMessage = bloggerStatusMessage,
+                                storageConfig = storageConfig,
+                                markdownSyncStatus = markdownSyncStatus,
                                 onBack = { destination = AppDestination.FEED },
                                 onSelectThemeMode = { selectedMode ->
                                     scope.launch { prefsRepo.setThemeMode(selectedMode) }
@@ -257,34 +231,25 @@ class MainActivity : ComponentActivity() {
                                 onImportPosts = { imported ->
                                     wishlistRepo.importBackupPosts(imported)
                                 },
-                                onStartBloggerConnect = { clientId ->
+                                onSelectAlternateFolder = { treeUri, label ->
                                     scope.launch {
-                                        bloggerStore.saveOAuthClientId(clientId)
-                                        val verifier = BloggerApiV3Client.generateCodeVerifier()
-                                        val challenge = BloggerApiV3Client.computeS256CodeChallenge(verifier)
-                                        val state = BloggerApiV3Client.generateStateToken()
-                                        bloggerStore.savePendingPkce(verifier, state)
-                                        val authUrl = BloggerApiV3Client.buildAuthorizeUrl(clientId, challenge, state)
-                                        runCatching {
-                                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
-                                        }.onFailure {
-                                            bloggerStatusMessage = "Unable to open browser for Blogger OAuth."
-                                        }
+                                        storagePrefs.setAlternateFolder(treeUri, label)
+                                        runBidirectionalSync()
                                     }
                                 },
-                                onRefreshBloggerBlogs = { loadBlogs() },
-                                onSelectBloggerBlog = { blog ->
+                                onResetDefaultFolder = {
                                     scope.launch {
-                                        bloggerStore.selectBlog(blog.id, blog.name)
-                                        bloggerStatusMessage = "Selected \"${blog.name}\" for private draft sync."
+                                        storagePrefs.resetToDefaultDocumentsFolder()
+                                        runBidirectionalSync()
                                     }
                                 },
-                                onDisconnectBlogger = {
+                                onToggleLiveSync = { enabled ->
                                     scope.launch {
-                                        bloggerStore.disconnectAndWipeTokens()
-                                        availableBlogs = emptyList()
-                                        bloggerStatusMessage = "Disconnected Blogger and wiped local encrypted tokens."
+                                        storagePrefs.setLiveSyncEnabled(enabled)
                                     }
+                                },
+                                onSyncNow = {
+                                    scope.launch { runBidirectionalSync() }
                                 }
                             )
                         }
@@ -296,11 +261,9 @@ class MainActivity : ComponentActivity() {
                         AppDestination.DETAIL -> {
                             val selectedPost = selectedPostId?.let { id -> posts.firstOrNull { it.id == id } }
                             if (selectedPost != null) {
-                                val canSync = bloggerConfig.isConnected && !bloggerConfig.selectedBlogId.isNullOrBlank()
                                 WishlistPostDetailScreen(
                                     post = selectedPost,
                                     mediaStore = mediaStore,
-                                    canSyncToBlogger = canSync,
                                     onBack = {
                                         selectedPostId = null
                                         destination = AppDestination.FEED
@@ -309,24 +272,6 @@ class MainActivity : ComponentActivity() {
                                         scope.launch {
                                             wishlistRepo.togglePinned(selectedPost.id, selectedPost.isPinned)
                                         }
-                                    },
-                                    onSyncDraftToBlogger = {
-                                        val blogId = bloggerConfig.selectedBlogId
-                                            ?: return@WishlistPostDetailScreen Result.failure<BloggerDraftSyncResult>(
-                                                IllegalStateException("Select a target blog in Settings first.")
-                                            )
-                                        resolveValidAccessToken().fold(
-                                            onSuccess = { token ->
-                                                bloggerClient.upsertDraftPost(token, blogId, selectedPost).onSuccess { res ->
-                                                    wishlistRepo.markPostSynced(
-                                                        postId = selectedPost.id,
-                                                        bloggerPostId = res.bloggerPostId,
-                                                        bloggerBlogId = res.bloggerBlogId
-                                                    )
-                                                }
-                                            },
-                                            onFailure = { Result.failure(it) }
-                                        )
                                     },
                                     onAddTextBlock = { blockType, text ->
                                         scope.launch {
@@ -370,10 +315,13 @@ class MainActivity : ComponentActivity() {
                                 posts = posts,
                                 pendingSharePayload = incomingSharePayload,
                                 externalNewPostTrigger = newPostShortcutTrigger,
+                                externalTagFilter = externalTagFilter,
+                                onConsumeExternalTagFilter = { externalTagFilter = null },
                                 onConsumeSharePayload = { incomingSharePayload = null },
                                 onFetchLinkMetadata = { url, fallbackTitle ->
                                     linkFetcher.fetchMetadata(url, fallbackTitle)
                                 },
+                                onOpenTags = { destination = AppDestination.TAGS },
                                 onOpenHelp = { destination = AppDestination.HELP },
                                 onOpenSettings = { destination = AppDestination.SETTINGS },
                                 onSavePost = { draft ->
@@ -426,20 +374,6 @@ class MainActivity : ComponentActivity() {
             val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
             SharedLinkExtractor.extract(sharedText, sharedSubject)?.let { payload ->
                 incomingSharePayload = payload
-            }
-            return
-        }
-        if (intent?.action == Intent.ACTION_VIEW) {
-            val data = intent.data
-            if (data != null &&
-                data.scheme == "com.crispvanelabs.silldocket" &&
-                data.host == "oauth2redirect"
-            ) {
-                incomingOAuthCallback = OAuthCallbackPayload(
-                    code = data.getQueryParameter("code"),
-                    state = data.getQueryParameter("state"),
-                    error = data.getQueryParameter("error")
-                )
             }
         }
     }

@@ -51,11 +51,4 @@ class WishlistBackupCodecTest {
         val result = WishlistBackupCodec.importFromJson("{not-valid-json")
         assertTrue(result.isFailure)
     }
-
-    @Test
-    fun bloggerHtmlArchiveWrapsPostsInValidDocument() {
-        val html = WishlistBackupCodec.exportToBloggerHtmlArchive(emptyList())
-        assertTrue(html.contains("<!DOCTYPE html>"))
-        assertTrue(html.contains("SillDocket Wishlist Export"))
-    }
 }
