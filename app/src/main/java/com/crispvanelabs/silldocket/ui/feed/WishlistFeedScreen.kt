@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -116,6 +118,7 @@ fun WishlistFeedScreen(
     val availableCurrencies = remember(posts) {
         posts.mapNotNull { it.price?.currencyCode }.distinct().sorted()
     }
+    val pinnedCount = remember(posts) { posts.count { it.isPinned } }
 
     val visiblePosts = remember(posts, activeSearchQuery, filterState, sortOption) {
         SearchQueryEngine.applySearchFilterAndSort(
@@ -287,6 +290,42 @@ fun WishlistFeedScreen(
                 }
             }
 
+            item(key = "quick_browse_bar") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SillDocketButton(
+                        label = if (pinnedCount == 0) "Pinned" else "Pinned ($pinnedCount)",
+                        isSelected = filterState.pinnedOnly,
+                        onClick = {
+                            filterState = filterState.copy(pinnedOnly = !filterState.pinnedOnly)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    SillDocketButton(
+                        label = if (availableTags.isEmpty()) "Tags" else "Tags (${availableTags.size})",
+                        isSelected = filterState.selectedTags.isNotEmpty(),
+                        onClick = onOpenTags,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    SillDocketButton(
+                        label = if (availableMerchants.isEmpty()) "Merchant Stores" else "Merchant Stores (${availableMerchants.size})",
+                        isSelected = filterState.selectedMerchants.isNotEmpty(),
+                        onClick = onOpenMerchants,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+
             item(key = "search_filter_sort_card") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -333,16 +372,6 @@ fun WishlistFeedScreen(
                                     activeSearchQuery = searchInput.trim()
                                     keyboardController?.hide()
                                 }
-                            )
-                            SillDocketButton(
-                                label = if (availableTags.isEmpty()) "Tags" else "Tags (${availableTags.size})",
-                                isSelected = filterState.selectedTags.isNotEmpty(),
-                                onClick = onOpenTags
-                            )
-                            SillDocketButton(
-                                label = if (availableMerchants.isEmpty()) "Merchant Stores" else "Merchant Stores (${availableMerchants.size})",
-                                isSelected = filterState.selectedMerchants.isNotEmpty(),
-                                onClick = onOpenMerchants
                             )
                             SillDocketButton(
                                 label = "Sort: ${sortOption.displayLabel}",
@@ -724,6 +753,10 @@ private fun WishlistProductCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SillDocketButton(
+                    label = "Open Link",
+                    onClick = onOpenLink
+                )
+                SillDocketButton(
                     label = if (post.isPinned) "Pinned" else "Pin",
                     isSelected = post.isPinned,
                     onClick = onTogglePin
@@ -731,10 +764,6 @@ private fun WishlistProductCard(
                 SillDocketButton(
                     label = if (post.blocks.isEmpty()) "Filenotes" else "Filenotes (${post.blocks.size})",
                     onClick = onOpenDetail
-                )
-                SillDocketButton(
-                    label = "Open Link",
-                    onClick = onOpenLink
                 )
                 SillDocketButton(
                     label = "Edit",
