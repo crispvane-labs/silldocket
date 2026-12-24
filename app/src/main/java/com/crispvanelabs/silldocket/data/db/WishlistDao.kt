@@ -42,6 +42,22 @@ interface WishlistDao {
     @Query("UPDATE wishlist_posts SET updatedAtEpochMs = :updatedAtEpochMs WHERE id = :postId")
     suspend fun touchPost(postId: String, updatedAtEpochMs: Long)
 
+    @Query(
+        """
+        UPDATE wishlist_posts
+        SET bloggerPostId = :bloggerPostId,
+            bloggerBlogId = :bloggerBlogId,
+            lastSyncedAtEpochMs = :syncedAtEpochMs
+        WHERE id = :postId
+        """
+    )
+    suspend fun markSynced(
+        postId: String,
+        bloggerPostId: String,
+        bloggerBlogId: String,
+        syncedAtEpochMs: Long
+    )
+
     @Query("DELETE FROM wishlist_posts WHERE id = :postId")
     suspend fun deletePostById(postId: String)
 

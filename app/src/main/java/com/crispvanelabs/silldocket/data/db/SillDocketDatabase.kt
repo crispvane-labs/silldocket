@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PostTagCrossRef::class,
         PostBlockEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SillDocketDatabase : RoomDatabase() {
@@ -50,6 +50,14 @@ abstract class SillDocketDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `wishlist_posts` ADD COLUMN `bloggerPostId` TEXT")
+                db.execSQL("ALTER TABLE `wishlist_posts` ADD COLUMN `bloggerBlogId` TEXT")
+                db.execSQL("ALTER TABLE `wishlist_posts` ADD COLUMN `lastSyncedAtEpochMs` INTEGER")
+            }
+        }
+
         fun getInstance(context: Context): SillDocketDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -57,7 +65,7 @@ abstract class SillDocketDatabase : RoomDatabase() {
                     SillDocketDatabase::class.java,
                     "silldocket.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

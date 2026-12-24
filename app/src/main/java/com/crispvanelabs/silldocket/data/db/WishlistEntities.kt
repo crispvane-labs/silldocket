@@ -21,7 +21,10 @@ data class WishlistPostEntity(
     val targetBuyDateEpochDay: Long?,
     val isPinned: Boolean,
     val createdAtEpochMs: Long,
-    val updatedAtEpochMs: Long
+    val updatedAtEpochMs: Long,
+    val bloggerPostId: String? = null,
+    val bloggerBlogId: String? = null,
+    val lastSyncedAtEpochMs: Long? = null
 )
 
 @Entity(tableName = "post_tags")

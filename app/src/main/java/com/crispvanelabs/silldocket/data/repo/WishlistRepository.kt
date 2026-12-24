@@ -146,6 +146,15 @@ class WishlistRepository(
         )
     }
 
+    suspend fun markPostSynced(postId: String, bloggerPostId: String, bloggerBlogId: String) {
+        dao.markSynced(
+            postId = postId,
+            bloggerPostId = bloggerPostId,
+            bloggerBlogId = bloggerBlogId,
+            syncedAtEpochMs = System.currentTimeMillis()
+        )
+    }
+
     suspend fun importBackupPosts(importedPosts: List<WishlistPost>): Int {
         var count = 0
         importedPosts.forEach { post ->
@@ -232,7 +241,10 @@ class WishlistRepository(
                         displayName = b.displayName,
                         fileSizeBytes = b.fileSizeBytes
                     )
-                }
+                },
+            bloggerPostId = post.bloggerPostId,
+            bloggerBlogId = post.bloggerBlogId,
+            lastSyncedAtEpochMs = post.lastSyncedAtEpochMs
         )
     }
 }

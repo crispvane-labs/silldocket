@@ -36,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.crispvanelabs.silldocket.data.backup.WishlistBackupCodec
+import com.crispvanelabs.silldocket.data.blogger.BloggerBlogSummary
+import com.crispvanelabs.silldocket.data.blogger.BloggerSyncConfig
 import com.crispvanelabs.silldocket.data.prefs.ShortcutAction
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
@@ -50,11 +52,18 @@ fun SettingsScreen(
     currentThemeMode: ThemeMode,
     shortcuts: Map<ShortcutAction, String?>,
     posts: List<WishlistPost>,
+    bloggerConfig: BloggerSyncConfig,
+    availableBlogs: List<BloggerBlogSummary>,
+    bloggerStatusMessage: String?,
     onBack: () -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onUpdateShortcut: (ShortcutAction, String?) -> Unit,
     onClearAllShortcuts: () -> Unit,
     onImportPosts: suspend (List<WishlistPost>) -> Int,
+    onStartBloggerConnect: (clientId: String) -> Unit,
+    onRefreshBloggerBlogs: () -> Unit,
+    onSelectBloggerBlog: (BloggerBlogSummary) -> Unit,
+    onDisconnectBlogger: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val bgColor = MaterialTheme.colorScheme.background
@@ -65,6 +74,9 @@ fun SettingsScreen(
     var shortcutPanelOpen by remember { mutableStateOf(false) }
     var editingAction by remember { mutableStateOf<ShortcutAction?>(null) }
     var shortcutDraft by remember { mutableStateOf("") }
+    var clientIdDraft by remember(bloggerConfig.oauthClientId) {
+        mutableStateOf(bloggerConfig.oauthClientId)
+    }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -395,6 +407,101 @@ fun SettingsScreen(
                                 label = "Import JSON",
                                 onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/plain")) }
                             )
+                        }
+                    }
+                }
+            }
+
+            item(key = "blogger_sync_card") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.5.dp, fgColor)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Optional Blogger.com Draft Sync",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = fgColor
+                        )
+                        Text(
+                            text = "100% optional. Uses OAuth 2.0 PKCE with Android Keystore encryption to save private drafts (isDraft = true) to your own Blogger account. Never auto-publishes live posts or re-hosts merchant images.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = fgColor
+                        )
+                        bloggerStatusMessage?.let { bMsg ->
+                            Text(
+                                text = bMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = fgColor
+                            )
+                        }
+
+                        if (!bloggerConfig.isConnected) {
+                            OutlinedTextField(
+                                value = clientIdDraft,
+                                onValueChange = { clientIdDraft = it },
+                                label = { Text("Google Cloud Android OAuth Client ID") },
+                                singleLine = true,
+                                colors = textFieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            SillDocketButton(
+                                label = "Connect Blogger (OAuth PKCE)",
+                                onClick = {
+                                    if (clientIdDraft.trim().isEmpty()) {
+                                        statusMessage = "Enter your Google Cloud Android OAuth Client ID before connecting."
+                                    } else {
+                                        onStartBloggerConnect(clientIdDraft.trim())
+                                    }
+                                }
+                            )
+                        } else {
+                            Text(
+                                text = "Connected · Active Blog: ${bloggerConfig.selectedBlogName ?: "None selected"}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = fgColor
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SillDocketButton(
+                                    label = "Refresh Blogs",
+                                    onClick = onRefreshBloggerBlogs
+                                )
+                                SillDocketButton(
+                                    label = "Disconnect & Wipe Tokens",
+                                    onClick = onDisconnectBlogger
+                                )
+                            }
+                            if (availableBlogs.isNotEmpty()) {
+                                Text(
+                                    text = "Select Target Blog (Drafts Only)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fgColor
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    availableBlogs.forEach { blog ->
+                                        SillDocketButton(
+                                            label = blog.name,
+                                            isSelected = bloggerConfig.selectedBlogId == blog.id,
+                                            onClick = { onSelectBloggerBlog(blog) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
