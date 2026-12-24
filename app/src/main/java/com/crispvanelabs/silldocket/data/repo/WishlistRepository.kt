@@ -1,14 +1,11 @@
 package com.crispvanelabs.silldocket.data.repo
 
-import com.crispvanelabs.silldocket.data.db.PostBlockEntity
 import com.crispvanelabs.silldocket.data.db.PostTagEntity
 import com.crispvanelabs.silldocket.data.db.WishlistDao
 import com.crispvanelabs.silldocket.data.db.WishlistPostEntity
-import com.crispvanelabs.silldocket.data.db.WishlistPostWithTagsAndBlocks
+import com.crispvanelabs.silldocket.data.db.WishlistPostWithTags
 import com.crispvanelabs.silldocket.data.markdown.MarkdownFolderSyncEngine
 import com.crispvanelabs.silldocket.data.markdown.MarkdownNoteCodec
-import com.crispvanelabs.silldocket.domain.model.PostBlock
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import kotlinx.coroutines.flow.Flow
@@ -42,7 +39,6 @@ class WishlistRepository(
         val now = System.currentTimeMillis()
         val id = existingId ?: UUID.randomUUID().toString()
         val existingEntity = existingId?.let { dao.getPostEntityById(it) }
-        val existingFileName = existingEntity?.markdownFileName
         val entity = WishlistPostEntity(
             id = id,
             title = title.trim(),
@@ -56,7 +52,8 @@ class WishlistRepository(
             isPinned = isPinned,
             createdAtEpochMs = existingCreatedAtEpochMs ?: now,
             updatedAtEpochMs = now,
-            markdownFileName = existingFileName
+            userNotes = existingEntity?.userNotes.orEmpty(),
+            markdownFileName = existingEntity?.markdownFileName
         )
         val tagEntities = tags.map { label ->
             PostTagEntity(
@@ -78,58 +75,40 @@ class WishlistRepository(
         writePostToMarkdown(postId)
     }
 
+    suspend fun updateUserNotes(postId: String, userNotes: String) {
+        dao.setUserNotes(
+            postId = postId,
+            userNotes = userNotes.trimEnd(),
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        writePostToMarkdown(postId)
+    }
+
+    suspend fun saveEditedMarkdown(existingPost: WishlistPost, rawMarkdown: String): Result<Unit> {
+        val fileName = MarkdownNoteCodec.buildFileName(existingPost)
+        val parsed = MarkdownNoteCodec.fromMarkdown(
+            rawMarkdown = rawMarkdown,
+            fileName = fileName,
+            fileLastModifiedEpochMs = System.currentTimeMillis()
+        ) ?: return Result.failure(
+            IllegalArgumentException("Markdown note must keep a non-empty ## Product Title and a valid public https:// ## Product Link.")
+        )
+
+        val updated = parsed.copy(
+            id = existingPost.id,
+            createdAtEpochMs = existingPost.createdAtEpochMs,
+            updatedAtEpochMs = System.currentTimeMillis(),
+            markdownFileName = fileName
+        )
+        upsertFromMarkdownSync(updated)
+        writePostToMarkdown(updated.id)
+        return Result.success(Unit)
+    }
+
     suspend fun deletePost(postId: String) {
         val existing = dao.getPostEntityById(postId)
         dao.deletePostById(postId)
         markdownSync.deleteSinglePostMarkdown(existing?.markdownFileName)
-    }
-
-    suspend fun addTextBlock(
-        postId: String,
-        type: PostBlockType,
-        textContent: String
-    ) {
-        val nextOrder = dao.getMaxBlockSortOrder(postId) + 1
-        dao.upsertBlock(
-            PostBlockEntity(
-                id = UUID.randomUUID().toString(),
-                postId = postId,
-                sortOrder = nextOrder,
-                blockType = type.storageValue,
-                textContent = textContent.trim(),
-                isChecked = false,
-                mediaRelativePath = null,
-                mimeType = null,
-                displayName = null,
-                fileSizeBytes = null
-            )
-        )
-        dao.touchPost(postId, System.currentTimeMillis())
-        writePostToMarkdown(postId)
-    }
-
-    suspend fun toggleChecklistBlock(postId: String, blockId: String, currentlyChecked: Boolean) {
-        dao.setBlockChecked(blockId, !currentlyChecked)
-        dao.touchPost(postId, System.currentTimeMillis())
-        writePostToMarkdown(postId)
-    }
-
-    suspend fun deleteBlock(postId: String, block: PostBlock) {
-        dao.deleteBlockById(block.id)
-        dao.touchPost(postId, System.currentTimeMillis())
-        writePostToMarkdown(postId)
-    }
-
-    suspend fun swapBlocks(postId: String, first: PostBlock, second: PostBlock) {
-        dao.swapBlockOrders(
-            firstId = first.id,
-            firstNewOrder = second.sortOrder,
-            secondId = second.id,
-            secondNewOrder = first.sortOrder,
-            postId = postId,
-            updatedAtEpochMs = System.currentTimeMillis()
-        )
-        writePostToMarkdown(postId)
     }
 
     suspend fun renameTag(oldDisplayName: String, newDisplayName: String) {
@@ -171,6 +150,7 @@ class WishlistRepository(
             isPinned = post.isPinned,
             createdAtEpochMs = post.createdAtEpochMs,
             updatedAtEpochMs = post.updatedAtEpochMs,
+            userNotes = post.userNotes,
             markdownFileName = post.markdownFileName ?: MarkdownNoteCodec.buildFileName(post)
         )
         val tagEntities = post.tags.map { label ->
@@ -180,23 +160,6 @@ class WishlistRepository(
             )
         }
         dao.upsertPostWithTags(entity, tagEntities)
-        dao.clearBlocksForPost(post.id)
-        post.blocks.forEach { block ->
-            dao.upsertBlock(
-                PostBlockEntity(
-                    id = block.id,
-                    postId = post.id,
-                    sortOrder = block.sortOrder,
-                    blockType = block.type.storageValue,
-                    textContent = block.textContent,
-                    isChecked = block.isChecked,
-                    mediaRelativePath = block.mediaRelativePath,
-                    mimeType = block.mimeType,
-                    displayName = block.displayName,
-                    fileSizeBytes = block.fileSizeBytes
-                )
-            )
-        }
     }
 
     suspend fun recordMarkdownFileName(postId: String, fileName: String) {
@@ -222,7 +185,7 @@ class WishlistRepository(
         }
     }
 
-    private fun WishlistPostWithTagsAndBlocks.toDomain(): WishlistPost {
+    private fun WishlistPostWithTags.toDomain(): WishlistPost {
         val price = if (
             post.priceMinorUnits != null &&
             post.priceScale != null &&
@@ -248,22 +211,7 @@ class WishlistRepository(
             isPinned = post.isPinned,
             createdAtEpochMs = post.createdAtEpochMs,
             updatedAtEpochMs = post.updatedAtEpochMs,
-            blocks = blocks
-                .sortedBy { it.sortOrder }
-                .map { b ->
-                    PostBlock(
-                        id = b.id,
-                        postId = b.postId,
-                        sortOrder = b.sortOrder,
-                        type = PostBlockType.fromStorageValue(b.blockType),
-                        textContent = b.textContent,
-                        isChecked = b.isChecked,
-                        mediaRelativePath = b.mediaRelativePath,
-                        mimeType = b.mimeType,
-                        displayName = b.displayName,
-                        fileSizeBytes = b.fileSizeBytes
-                    )
-                },
+            userNotes = post.userNotes,
             markdownFileName = post.markdownFileName
         )
     }

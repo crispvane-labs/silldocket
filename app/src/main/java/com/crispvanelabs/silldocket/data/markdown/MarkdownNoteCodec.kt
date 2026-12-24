@@ -1,7 +1,5 @@
 package com.crispvanelabs.silldocket.data.markdown
 
-import com.crispvanelabs.silldocket.domain.model.PostBlock
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
@@ -12,14 +10,25 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Pure-Kotlin codec for SillDocket's one-Markdown-note-per-product storage format.
- * Uses human-readable YAML frontmatter for structured product metadata and clean Markdown
- * blocks for filenotes so notes can be read/edited externally (Documents, Google Drive,
- * Obsidian, or any text editor) and bi-directionally synced back into SillDocket.
+ * Pure-Kotlin codec for SillDocket's single editable Markdown (.md) note per product.
+ * Every section from "New Wishlist Post" / "Edit Wishlist Post" is rendered as an explicit
+ * Markdown header (`## ...`) that always exists in the template even if the field is empty,
+ * ending with `## User's Notes` at the bottom.
  */
 object MarkdownNoteCodec {
 
     private val datePrefixFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
+
+    const val HEADER_TITLE = "Product Title"
+    const val HEADER_LINK = "Product Link"
+    const val HEADER_MERCHANT = "Merchant Store Name"
+    const val HEADER_IMAGE_URL = "Product Image URL"
+    const val HEADER_PRICE = "Price"
+    const val HEADER_CURRENCY = "Currency Code"
+    const val HEADER_TAGS = "Tags"
+    const val HEADER_TARGET_DATE = "Target Buy Date"
+    const val HEADER_PINNED = "Pinned"
+    const val HEADER_USER_NOTES = "User's Notes"
 
     fun buildFileName(post: WishlistPost): String {
         val existing = post.markdownFileName?.trim()
@@ -44,75 +53,37 @@ object MarkdownNoteCodec {
         val sb = StringBuilder()
         sb.append("---\n")
         sb.append("id: ").append(yamlQuote(post.id)).append('\n')
-        sb.append("title: ").append(yamlQuote(post.title)).append('\n')
-        sb.append("product_url: ").append(yamlQuote(post.productUrl)).append('\n')
-        sb.append("merchant: ").append(yamlQuote(post.merchantName)).append('\n')
-        if (!post.imageUrl.isNullOrBlank()) {
-            sb.append("image_url: ").append(yamlQuote(post.imageUrl)).append('\n')
-        }
-        post.price?.let { price ->
-            sb.append("price: ").append(price.toBigDecimal().toPlainString()).append('\n')
-            sb.append("currency: ").append(yamlQuote(price.currencyCode)).append('\n')
-        }
-        if (post.tags.isNotEmpty()) {
-            sb.append("tags:\n")
-            post.tags.forEach { tag ->
-                sb.append("  - ").append(yamlQuote(tag)).append('\n')
-            }
-        } else {
-            sb.append("tags: []\n")
-        }
-        post.targetBuyDate?.let { date ->
-            sb.append("target_buy_date: ").append(yamlQuote(WishlistValidators.formatTargetBuyDate(date))).append('\n')
-        }
-        sb.append("pinned: ").append(post.isPinned).append('\n')
         sb.append("created_at: ").append(post.createdAtEpochMs).append('\n')
         sb.append("updated_at: ").append(post.updatedAtEpochMs).append('\n')
         sb.append("---\n\n")
 
-        sb.append("# ").append(post.title).append("\n\n")
-        sb.append("- **Merchant:** ").append(post.merchantName).append('\n')
-        sb.append("- **Product Link:** [").append(post.productUrl).append("](").append(post.productUrl).append(")\n")
-        post.price?.let { price ->
-            sb.append("- **Price:** ").append(price.formatDisplay()).append('\n')
-        }
-        post.targetBuyDate?.let { date ->
-            sb.append("- **Target Buy Date:** ").append(WishlistValidators.formatTargetBuyDate(date)).append('\n')
-        }
-        if (post.tags.isNotEmpty()) {
-            sb.append("- **Tags:** ").append(post.tags.joinToString(", ") { "#$it" }).append('\n')
-        }
-        sb.append('\n')
+        appendSection(sb, HEADER_TITLE, post.title.trim())
+        appendSection(sb, HEADER_LINK, post.productUrl.trim())
+        appendSection(sb, HEADER_MERCHANT, post.merchantName.trim())
+        appendSection(sb, HEADER_IMAGE_URL, post.imageUrl?.trim().orEmpty())
+        appendSection(sb, HEADER_PRICE, post.price?.toBigDecimal()?.toPlainString().orEmpty())
+        appendSection(sb, HEADER_CURRENCY, post.price?.currencyCode.orEmpty())
+        appendSection(sb, HEADER_TAGS, post.tags.joinToString(", "))
+        appendSection(sb, HEADER_TARGET_DATE, WishlistValidators.formatTargetBuyDate(post.targetBuyDate))
+        appendSection(sb, HEADER_PINNED, if (post.isPinned) "true" else "false")
+        appendSection(sb, HEADER_USER_NOTES, post.userNotes.trimEnd(), isLast = true)
 
-        val sortedBlocks = post.blocks.sortedBy { it.sortOrder }
-        if (sortedBlocks.isNotEmpty()) {
-            sb.append("## Filenotes\n\n")
-            sortedBlocks.forEach { block ->
-                when (block.type) {
-                    PostBlockType.HEADING -> {
-                        sb.append("### ").append(block.textContent.orEmpty().trim()).append("\n\n")
-                    }
-                    PostBlockType.PARAGRAPH -> {
-                        sb.append(block.textContent.orEmpty().trim()).append("\n\n")
-                    }
-                    PostBlockType.BULLET -> {
-                        sb.append("- ").append(block.textContent.orEmpty().trim()).append('\n')
-                    }
-                    PostBlockType.CHECKLIST -> {
-                        val check = if (block.isChecked) "x" else " "
-                        sb.append("- [").append(check).append("] ")
-                            .append(block.textContent.orEmpty().trim()).append('\n')
-                    }
-                    PostBlockType.LINK -> {
-                        val url = block.textContent.orEmpty().trim()
-                        if (WishlistValidators.isSafeWebUrl(url)) {
-                            sb.append("- Link: [").append(url).append("](").append(url).append(")\n")
-                        }
-                    }
-                }
-            }
+        return sb.toString()
+    }
+
+    private fun appendSection(
+        sb: StringBuilder,
+        header: String,
+        value: String,
+        isLast: Boolean = false
+    ) {
+        sb.append("## ").append(header).append('\n')
+        if (value.isNotEmpty()) {
+            sb.append(value).append('\n')
         }
-        return sb.toString().trimEnd() + "\n"
+        if (!isLast) {
+            sb.append('\n')
+        }
     }
 
     fun fromMarkdown(
@@ -121,19 +92,87 @@ object MarkdownNoteCodec {
         fileLastModifiedEpochMs: Long = System.currentTimeMillis()
     ): WishlistPost? {
         val normalized = rawMarkdown.replace("\r\n", "\n")
-        if (!normalized.startsWith("---\n")) return null
-        val endIdx = normalized.indexOf("\n---", startIndex = 4)
-        if (endIdx < 0) return null
 
-        val frontmatterText = normalized.substring(4, endIdx)
-        val bodyStart = endIdx + 4
-        val bodyText = if (bodyStart < normalized.length) normalized.substring(bodyStart).trim() else ""
+        // Parse optional YAML frontmatter (id, created_at, updated_at, plus legacy fields if present)
+        val frontmatter = mutableMapOf<String, String>()
+        val legacyTags = mutableListOf<String>()
+        var bodyText = normalized
 
-        val fields = mutableMapOf<String, String>()
-        val tags = mutableListOf<String>()
+        if (normalized.startsWith("---\n")) {
+            val endIdx = normalized.indexOf("\n---", startIndex = 4)
+            if (endIdx >= 0) {
+                val fmText = normalized.substring(4, endIdx)
+                val bodyStart = endIdx + 4
+                bodyText = if (bodyStart < normalized.length) normalized.substring(bodyStart).trim() else ""
+                parseFrontmatter(fmText, frontmatter, legacyTags)
+            }
+        }
+
+        val sections = parseMarkdownSections(bodyText)
+
+        val title = (sections[HEADER_TITLE.lowercase(Locale.ROOT)] ?: frontmatter["title"]).orEmpty().trim()
+        val productUrl = (sections[HEADER_LINK.lowercase(Locale.ROOT)] ?: frontmatter["product_url"]).orEmpty().trim()
+        if (title.isEmpty() || !WishlistValidators.isSafeWebUrl(productUrl)) return null
+
+        val id = frontmatter["id"]?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val merchantName = (sections[HEADER_MERCHANT.lowercase(Locale.ROOT)] ?: frontmatter["merchant"])
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: WishlistValidators.inferMerchantFromUrl(productUrl).ifBlank { "Online Store" }
+
+        val rawImage = (sections[HEADER_IMAGE_URL.lowercase(Locale.ROOT)] ?: frontmatter["image_url"])?.trim()
+        val imageUrl = rawImage?.takeIf { WishlistValidators.isSafeWebUrl(it) }
+
+        val rawPrice = (sections[HEADER_PRICE.lowercase(Locale.ROOT)] ?: frontmatter["price"])?.trim()
+        val rawCurrency = (sections[HEADER_CURRENCY.lowercase(Locale.ROOT)] ?: frontmatter["currency"])?.trim()
+        val price = PriceMoney.parse(rawPrice, rawCurrency)
+
+        val tagsRaw = sections[HEADER_TAGS.lowercase(Locale.ROOT)]
+        val tags = if (!tagsRaw.isNullOrBlank()) {
+            WishlistValidators.parseTagsInput(tagsRaw)
+        } else {
+            WishlistValidators.parseTagsInput(legacyTags.joinToString(","))
+        }
+
+        val rawTargetDate = (sections[HEADER_TARGET_DATE.lowercase(Locale.ROOT)] ?: frontmatter["target_buy_date"])?.trim()
+        val targetBuyDate = WishlistValidators.parseTargetBuyDate(rawTargetDate)
+
+        val rawPinned = (sections[HEADER_PINNED.lowercase(Locale.ROOT)] ?: frontmatter["pinned"])?.trim()
+        val isPinned = rawPinned.equals("true", ignoreCase = true) || rawPinned.equals("yes", ignoreCase = true)
+
+        val userNotes = (
+            sections[HEADER_USER_NOTES.lowercase(Locale.ROOT)]
+                ?: sections["filenotes"]
+            ).orEmpty().trimEnd()
+
+        val createdAt = frontmatter["created_at"]?.toLongOrNull() ?: fileLastModifiedEpochMs
+        val frontmatterUpdatedAt = frontmatter["updated_at"]?.toLongOrNull() ?: fileLastModifiedEpochMs
+        val effectiveUpdatedAt = maxOf(frontmatterUpdatedAt, fileLastModifiedEpochMs)
+
+        return WishlistPost(
+            id = id,
+            title = title,
+            productUrl = productUrl,
+            merchantName = merchantName,
+            imageUrl = imageUrl,
+            price = price,
+            tags = tags,
+            targetBuyDate = targetBuyDate,
+            isPinned = isPinned,
+            createdAtEpochMs = createdAt,
+            updatedAtEpochMs = effectiveUpdatedAt,
+            userNotes = userNotes,
+            markdownFileName = fileName
+        )
+    }
+
+    private fun parseFrontmatter(
+        fmText: String,
+        fields: MutableMap<String, String>,
+        tags: MutableList<String>
+    ) {
         var inTagsList = false
-
-        frontmatterText.lines().forEach { line ->
+        fmText.lines().forEach { line ->
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return@forEach
             if (inTagsList && trimmed.startsWith("- ")) {
@@ -159,138 +198,30 @@ object MarkdownNoteCodec {
                 fields[key] = yamlUnquote(rawVal)
             }
         }
-
-        val title = fields["title"].orEmpty().trim()
-        val productUrl = fields["product_url"].orEmpty().trim()
-        if (title.isEmpty() || !WishlistValidators.isSafeWebUrl(productUrl)) return null
-
-        val id = fields["id"]?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-        val merchantName = fields["merchant"]?.takeIf { it.isNotBlank() }
-            ?: WishlistValidators.inferMerchantFromUrl(productUrl).ifBlank { "Online Store" }
-        val imageUrl = fields["image_url"]?.takeIf { WishlistValidators.isSafeWebUrl(it) }
-        val price = PriceMoney.parse(fields["price"], fields["currency"])
-        val targetBuyDate = WishlistValidators.parseTargetBuyDate(fields["target_buy_date"])
-        val isPinned = fields["pinned"].equals("true", ignoreCase = true)
-        val createdAt = fields["created_at"]?.toLongOrNull() ?: fileLastModifiedEpochMs
-        val frontmatterUpdatedAt = fields["updated_at"]?.toLongOrNull() ?: fileLastModifiedEpochMs
-        val effectiveUpdatedAt = maxOf(frontmatterUpdatedAt, fileLastModifiedEpochMs)
-
-        val blocks = parseFilenotesSection(postId = id, bodyText = bodyText)
-
-        return WishlistPost(
-            id = id,
-            title = title,
-            productUrl = productUrl,
-            merchantName = merchantName,
-            imageUrl = imageUrl,
-            price = price,
-            tags = WishlistValidators.parseTagsInput(tags.joinToString(",")),
-            targetBuyDate = targetBuyDate,
-            isPinned = isPinned,
-            createdAtEpochMs = createdAt,
-            updatedAtEpochMs = effectiveUpdatedAt,
-            blocks = blocks,
-            markdownFileName = fileName
-        )
     }
 
-    private fun parseFilenotesSection(postId: String, bodyText: String): List<PostBlock> {
-        val marker = "## Filenotes"
-        val idx = bodyText.indexOf(marker)
-        if (idx < 0) return emptyList()
+    private fun parseMarkdownSections(bodyText: String): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        var currentHeader: String? = null
+        val buffer = StringBuilder()
 
-        val section = bodyText.substring(idx + marker.length).trim()
-        if (section.isEmpty()) return emptyList()
-
-        val blocks = mutableListOf<PostBlock>()
-        var order = 0
-        val lines = section.lines()
-        var i = 0
-        val linkLineRegex = Regex("""^-\s*Link:\s*\[[^\]]*]\((https?://[^)]+)\)\s*$""", RegexOption.IGNORE_CASE)
-
-        while (i < lines.size) {
-            val line = lines[i].trim()
-            if (line.isEmpty()) {
-                i++
-                continue
-            }
-
-            val linkMatch = linkLineRegex.matchEntire(line)
-            if (linkMatch != null) {
-                val url = linkMatch.groupValues[1].trim()
-                if (WishlistValidators.isSafeWebUrl(url)) {
-                    blocks.add(
-                        PostBlock(
-                            id = UUID.nameUUIDFromBytes("$postId:$order:link:$url".toByteArray()).toString(),
-                            postId = postId,
-                            sortOrder = order++,
-                            type = PostBlockType.LINK,
-                            textContent = url,
-                            isChecked = false,
-                            mediaRelativePath = null,
-                            mimeType = null,
-                            displayName = null,
-                            fileSizeBytes = null
-                        )
-                    )
-                }
-                i++
-                continue
-            }
-
-            when {
-                line.startsWith("### ") -> {
-                    val heading = line.removePrefix("### ").trim()
-                    if (heading.isNotEmpty()) {
-                        blocks.add(textBlock(postId, order++, PostBlockType.HEADING, heading, false))
-                    }
-                }
-                line.startsWith("- [x] ", ignoreCase = true) -> {
-                    val text = line.substring(6).trim()
-                    if (text.isNotEmpty()) {
-                        blocks.add(textBlock(postId, order++, PostBlockType.CHECKLIST, text, true))
-                    }
-                }
-                line.startsWith("- [ ] ") -> {
-                    val text = line.substring(6).trim()
-                    if (text.isNotEmpty()) {
-                        blocks.add(textBlock(postId, order++, PostBlockType.CHECKLIST, text, false))
-                    }
-                }
-                line.startsWith("- ") -> {
-                    val bullet = line.removePrefix("- ").trim()
-                    if (bullet.isNotEmpty()) {
-                        blocks.add(textBlock(postId, order++, PostBlockType.BULLET, bullet, false))
-                    }
-                }
-                else -> {
-                    blocks.add(textBlock(postId, order++, PostBlockType.PARAGRAPH, line, false))
-                }
-            }
-            i++
+        fun flush() {
+            val h = currentHeader ?: return
+            result[h] = buffer.toString().trim()
+            buffer.setLength(0)
         }
-        return blocks
-    }
 
-    private fun textBlock(
-        postId: String,
-        order: Int,
-        type: PostBlockType,
-        text: String,
-        checked: Boolean
-    ): PostBlock {
-        return PostBlock(
-            id = UUID.nameUUIDFromBytes("$postId:$order:${type.storageValue}:$text".toByteArray()).toString(),
-            postId = postId,
-            sortOrder = order,
-            type = type,
-            textContent = text,
-            isChecked = checked,
-            mediaRelativePath = null,
-            mimeType = null,
-            displayName = null,
-            fileSizeBytes = null
-        )
+        bodyText.lines().forEach { line ->
+            if (line.startsWith("## ")) {
+                flush()
+                currentHeader = line.removePrefix("## ").trim().lowercase(Locale.ROOT)
+            } else if (currentHeader != null) {
+                if (buffer.isNotEmpty()) buffer.append('\n')
+                buffer.append(line)
+            }
+        }
+        flush()
+        return result
     }
 
     private fun yamlQuote(value: String): String {

@@ -1,7 +1,5 @@
 package com.crispvanelabs.silldocket.data.markdown
 
-import com.crispvanelabs.silldocket.domain.model.PostBlock
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import org.junit.Assert.assertEquals
@@ -14,7 +12,37 @@ import java.time.LocalDate
 class MarkdownNoteCodecTest {
 
     @Test
-    fun roundTripsProductMetadataAndMarkdownFilenotes() {
+    fun emitsAllTemplateHeadersEvenWhenOptionalFieldsAreEmpty() {
+        val sparse = WishlistPost(
+            id = "sparse-1",
+            title = "Simple Item",
+            productUrl = "https://www.example.com.au/item",
+            merchantName = "Example",
+            imageUrl = null,
+            price = null,
+            tags = emptyList(),
+            targetBuyDate = null,
+            isPinned = false,
+            createdAtEpochMs = 1766610000000L,
+            updatedAtEpochMs = 1766610000000L,
+            userNotes = ""
+        )
+
+        val md = MarkdownNoteCodec.toMarkdown(sparse)
+        assertTrue(md.contains("## Product Title\nSimple Item"))
+        assertTrue(md.contains("## Product Link\nhttps://www.example.com.au/item"))
+        assertTrue(md.contains("## Merchant Store Name\nExample"))
+        assertTrue(md.contains("## Product Image URL\n"))
+        assertTrue(md.contains("## Price\n"))
+        assertTrue(md.contains("## Currency Code\n"))
+        assertTrue(md.contains("## Tags\n"))
+        assertTrue(md.contains("## Target Buy Date\n"))
+        assertTrue(md.contains("## Pinned\nfalse"))
+        assertTrue(md.trimEnd().endsWith("## User's Notes"))
+    }
+
+    @Test
+    fun roundTripsProductMetadataAndUsersNotes() {
         val original = WishlistPost(
             id = "12345678-abcd-ef00-1111-222233334444",
             title = "Redragon M910-KS Wireless Gaming Mouse",
@@ -27,19 +55,10 @@ class MarkdownNoteCodecTest {
             isPinned = true,
             createdAtEpochMs = 1766610000000L,
             updatedAtEpochMs = 1766610500000L,
-            blocks = listOf(
-                PostBlock("b1", "12345678-abcd-ef00-1111-222233334444", 0, PostBlockType.HEADING, "Specs", false, null, null, null, null),
-                PostBlock("b2", "12345678-abcd-ef00-1111-222233334444", 1, PostBlockType.PARAGRAPH, "8000 DPI optical sensor", false, null, null, null, null),
-                PostBlock("b3", "12345678-abcd-ef00-1111-222233334444", 2, PostBlockType.BULLET, "Dual-mode wireless", false, null, null, null, null),
-                PostBlock("b4", "12345678-abcd-ef00-1111-222233334444", 3, PostBlockType.CHECKLIST, "Wait for Boxing Day sale", true, null, null, null, null),
-                PostBlock("b5", "12345678-abcd-ef00-1111-222233334444", 4, PostBlockType.LINK, "https://reviews.example.com/m910", false, null, null, null, null)
-            )
+            userNotes = "- Wait for Boxing Day sale\n- Check USB-C charging cable"
         )
 
         val fileName = MarkdownNoteCodec.buildFileName(original)
-        assertTrue(fileName.endsWith(".md"))
-        assertTrue(fileName.contains("redragon-m910-ks"))
-
         val markdown = MarkdownNoteCodec.toMarkdown(original)
         val parsed = MarkdownNoteCodec.fromMarkdown(markdown, fileName, original.updatedAtEpochMs)
 
@@ -48,25 +67,23 @@ class MarkdownNoteCodecTest {
         assertEquals(original.title, parsed.title)
         assertEquals(original.productUrl, parsed.productUrl)
         assertEquals(original.merchantName, parsed.merchantName)
+        assertEquals(original.imageUrl, parsed.imageUrl)
         assertEquals("AUD 49.95", parsed.price?.formatDisplay())
         assertEquals(listOf("gaming", "mouse"), parsed.tags)
         assertEquals(LocalDate.of(2027, 3, 15), parsed.targetBuyDate)
         assertTrue(parsed.isPinned)
-        assertEquals(5, parsed.blocks.size)
-        assertEquals(PostBlockType.HEADING, parsed.blocks[0].type)
-        assertEquals(PostBlockType.CHECKLIST, parsed.blocks[3].type)
-        assertTrue(parsed.blocks[3].isChecked)
-        assertEquals(PostBlockType.LINK, parsed.blocks[4].type)
+        assertEquals(original.userNotes, parsed.userNotes)
     }
 
     @Test
     fun rejectsMalformedOrUnsafeMarkdownGracefully() {
-        assertNull(MarkdownNoteCodec.fromMarkdown("# No frontmatter", "bad.md"))
+        assertNull(MarkdownNoteCodec.fromMarkdown("# No valid fields", "bad.md"))
         val unsafeUrlMd = """
-            ---
-            title: "Bad"
-            product_url: "javascript:alert(1)"
-            ---
+            ## Product Title
+            Bad
+            
+            ## Product Link
+            javascript:alert(1)
         """.trimIndent()
         assertNull(MarkdownNoteCodec.fromMarkdown(unsafeUrlMd, "unsafe.md"))
     }

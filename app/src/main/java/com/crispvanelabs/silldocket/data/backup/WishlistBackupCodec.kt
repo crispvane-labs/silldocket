@@ -1,7 +1,5 @@
 package com.crispvanelabs.silldocket.data.backup
 
-import com.crispvanelabs.silldocket.domain.model.PostBlock
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
@@ -10,7 +8,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 object WishlistBackupCodec {
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
 
     fun exportToJson(posts: List<WishlistPost>): String {
         val root = JSONObject()
@@ -33,24 +31,12 @@ object WishlistBackupCodec {
             obj.put("isPinned", post.isPinned)
             obj.put("createdAtEpochMs", post.createdAtEpochMs)
             obj.put("updatedAtEpochMs", post.updatedAtEpochMs)
+            obj.put("userNotes", post.userNotes)
 
             val tagsArray = JSONArray()
             post.tags.forEach { tagsArray.put(it) }
             obj.put("tags", tagsArray)
 
-            val blocksArray = JSONArray()
-            post.blocks.sortedBy { it.sortOrder }.forEach { block ->
-                if (block.type in PostBlockType.TEXT_TYPES) {
-                    val bObj = JSONObject()
-                    bObj.put("id", block.id)
-                    bObj.put("sortOrder", block.sortOrder)
-                    bObj.put("type", block.type.storageValue)
-                    bObj.put("textContent", block.textContent.orEmpty())
-                    bObj.put("isChecked", block.isChecked)
-                    blocksArray.put(bObj)
-                }
-            }
-            obj.put("blocks", blocksArray)
             postsArray.put(obj)
         }
 
@@ -95,30 +81,23 @@ object WishlistBackupCodec {
                     }
                 }
 
-                val blocks = mutableListOf<PostBlock>()
-                val blocksArray = obj.optJSONArray("blocks")
-                if (blocksArray != null) {
-                    for (b in 0 until blocksArray.length()) {
-                        val bObj = blocksArray.optJSONObject(b) ?: continue
-                        val type = PostBlockType.fromStorageValue(bObj.optString("type"))
-                        val text = bObj.optString("textContent").trim()
-                        if (type !in PostBlockType.TEXT_TYPES || text.isEmpty()) continue
-                        if (type == PostBlockType.LINK && !WishlistValidators.isSafeWebUrl(text)) continue
-                        blocks.add(
-                            PostBlock(
-                                id = bObj.optString("id").trim().ifEmpty { UUID.randomUUID().toString() },
-                                postId = id,
-                                sortOrder = bObj.optInt("sortOrder", b),
-                                type = type,
-                                textContent = text,
-                                isChecked = bObj.optBoolean("isChecked", false),
-                                mediaRelativePath = null,
-                                mimeType = null,
-                                displayName = null,
-                                fileSizeBytes = null
-                            )
-                        )
+                // Support both v2 userNotes and legacy v1 blocks array
+                val directNotes = obj.optString("userNotes").trimEnd()
+                val legacyNotes = if (directNotes.isEmpty()) {
+                    val blocksArray = obj.optJSONArray("blocks")
+                    buildString {
+                        if (blocksArray != null) {
+                            for (b in 0 until blocksArray.length()) {
+                                val text = blocksArray.optJSONObject(b)?.optString("textContent")?.trim().orEmpty()
+                                if (text.isNotEmpty()) {
+                                    if (isNotEmpty()) append('\n')
+                                    append(text)
+                                }
+                            }
+                        }
                     }
+                } else {
+                    directNotes
                 }
 
                 imported.add(
@@ -134,7 +113,7 @@ object WishlistBackupCodec {
                         isPinned = isPinned,
                         createdAtEpochMs = createdAt,
                         updatedAtEpochMs = updatedAt,
-                        blocks = blocks
+                        userNotes = legacyNotes
                     )
                 )
             }

@@ -1,7 +1,5 @@
 package com.crispvanelabs.silldocket.data.backup
 
-import com.crispvanelabs.silldocket.domain.model.PostBlock
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import org.junit.Assert.assertEquals
@@ -12,7 +10,7 @@ import java.time.LocalDate
 class WishlistBackupCodecTest {
 
     @Test
-    fun jsonBackupRoundTripsPostsTagsPricesDatesAndTextBlocks() {
+    fun jsonBackupRoundTripsPostsTagsPricesDatesAndUserNotes() {
         val original = listOf(
             WishlistPost(
                 id = "post-1",
@@ -26,10 +24,7 @@ class WishlistBackupCodecTest {
                 isPinned = true,
                 createdAtEpochMs = 1000L,
                 updatedAtEpochMs = 2000L,
-                blocks = listOf(
-                    PostBlock("b1", "post-1", 0, PostBlockType.CHECKLIST, "Check USB-C charging", true, null, null, null, null),
-                    PostBlock("b2", "post-1", 1, PostBlockType.LINK, "https://reviews.example.com/mouse", false, null, null, null, null)
-                )
+                userNotes = "Check USB-C charging and warranty."
             )
         )
 
@@ -42,8 +37,7 @@ class WishlistBackupCodecTest {
         assertEquals("AUD 129.95", post.price?.formatDisplay())
         assertEquals(LocalDate.of(2027, 5, 10), post.targetBuyDate)
         assertEquals(listOf("desk", "ergonomic"), post.tags)
-        assertEquals(2, post.blocks.size)
-        assertTrue(post.blocks[0].isChecked)
+        assertEquals("Check USB-C charging and warranty.", post.userNotes)
     }
 
     @Test

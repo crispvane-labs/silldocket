@@ -231,9 +231,8 @@ object SearchQueryEngine {
             append(post.productUrl).append(' ')
             post.price?.let { append(it.formatDisplay()).append(' ') }
             post.tags.forEach { append(it).append(' ') }
-            post.blocks.forEach { block ->
-                block.textContent?.let { append(it).append(' ') }
-                block.displayName?.let { append(it).append(' ') }
+            if (post.userNotes.isNotBlank()) {
+                append(post.userNotes).append(' ')
             }
         }.lowercase(Locale.ROOT)
 
@@ -256,7 +255,7 @@ object SearchQueryEngine {
                 else -> false
             }
             "has" -> when (value) {
-                "notes", "filenotes" -> post.blocks.isNotEmpty()
+                "notes", "usernotes" -> post.userNotes.isNotBlank()
                 "date", "targetdate" -> post.targetBuyDate != null
                 "price" -> post.price != null
                 "image" -> !post.imageUrl.isNullOrBlank()
@@ -313,7 +312,7 @@ object SearchQueryEngine {
 
     private fun matchesFilter(post: WishlistPost, filter: FilterState): Boolean {
         if (filter.pinnedOnly && !post.isPinned) return false
-        if (filter.hasFilenotesOnly && post.blocks.isEmpty()) return false
+        if (filter.hasUserNotesOnly && post.userNotes.isBlank()) return false
         if (filter.hasTargetDateOnly && post.targetBuyDate == null) return false
 
         if (filter.selectedTags.isNotEmpty()) {

@@ -22,6 +22,7 @@ data class WishlistPostEntity(
     val isPinned: Boolean,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
+    val userNotes: String = "",
     val markdownFileName: String? = null
 )
 
@@ -58,34 +59,7 @@ data class PostTagCrossRef(
     val tagSlug: String
 )
 
-@Entity(
-    tableName = "post_blocks",
-    foreignKeys = [
-        ForeignKey(
-            entity = WishlistPostEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["postId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
-    indices = [
-        Index(value = ["postId", "sortOrder"])
-    ]
-)
-data class PostBlockEntity(
-    @PrimaryKey val id: String,
-    val postId: String,
-    val sortOrder: Int,
-    val blockType: String,
-    val textContent: String?,
-    val isChecked: Boolean,
-    val mediaRelativePath: String?,
-    val mimeType: String?,
-    val displayName: String?,
-    val fileSizeBytes: Long?
-)
-
-data class WishlistPostWithTagsAndBlocks(
+data class WishlistPostWithTags(
     @Embedded val post: WishlistPostEntity,
     @Relation(
         parentColumn = "id",
@@ -96,10 +70,5 @@ data class WishlistPostWithTagsAndBlocks(
             entityColumn = "tagSlug"
         )
     )
-    val tags: List<PostTagEntity>,
-    @Relation(
-        parentColumn = "id",
-        entityColumn = "postId"
-    )
-    val blocks: List<PostBlockEntity>
+    val tags: List<PostTagEntity>
 )

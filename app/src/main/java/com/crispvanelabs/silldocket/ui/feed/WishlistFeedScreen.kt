@@ -441,9 +441,9 @@ fun WishlistFeedScreen(
                                     onClick = { filterState = filterState.copy(pinnedOnly = !filterState.pinnedOnly) }
                                 )
                                 SillDocketButton(
-                                    label = "Has filenotes",
-                                    isSelected = filterState.hasFilenotesOnly,
-                                    onClick = { filterState = filterState.copy(hasFilenotesOnly = !filterState.hasFilenotesOnly) }
+                                    label = "Has User's Notes",
+                                    isSelected = filterState.hasUserNotesOnly,
+                                    onClick = { filterState = filterState.copy(hasUserNotesOnly = !filterState.hasUserNotesOnly) }
                                 )
                                 SillDocketButton(
                                     label = "Has target date",
@@ -762,7 +762,8 @@ private fun WishlistProductCard(
                     onClick = onTogglePin
                 )
                 SillDocketButton(
-                    label = if (post.blocks.isEmpty()) "Filenotes" else "Filenotes (${post.blocks.size})",
+                    label = "User's Notes",
+                    isSelected = post.userNotes.isNotBlank(),
                     onClick = onOpenDetail
                 )
                 SillDocketButton(

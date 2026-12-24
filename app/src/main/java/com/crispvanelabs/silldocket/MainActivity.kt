@@ -281,25 +281,13 @@ class MainActivity : ComponentActivity() {
                                             wishlistRepo.togglePinned(selectedPost.id, selectedPost.isPinned)
                                         }
                                     },
-                                    onAddTextBlock = { blockType, text ->
+                                    onSaveUserNotes = { notes ->
                                         scope.launch {
-                                            wishlistRepo.addTextBlock(selectedPost.id, blockType, text)
+                                            wishlistRepo.updateUserNotes(selectedPost.id, notes)
                                         }
                                     },
-                                    onToggleChecklist = { block ->
-                                        scope.launch {
-                                            wishlistRepo.toggleChecklistBlock(selectedPost.id, block.id, block.isChecked)
-                                        }
-                                    },
-                                    onDeleteBlock = { block ->
-                                        scope.launch {
-                                            wishlistRepo.deleteBlock(selectedPost.id, block)
-                                        }
-                                    },
-                                    onSwapBlocks = { first, second ->
-                                        scope.launch {
-                                            wishlistRepo.swapBlocks(selectedPost.id, first, second)
-                                        }
+                                    onSaveFullMarkdown = { rawMarkdown ->
+                                        wishlistRepo.saveEditedMarkdown(selectedPost, rawMarkdown)
                                     }
                                 )
                             } else {

@@ -1,7 +1,5 @@
 package com.crispvanelabs.silldocket.domain.search
 
-import com.crispvanelabs.silldocket.domain.model.PostBlock
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import org.junit.Assert.assertEquals
@@ -22,9 +20,7 @@ class SearchQueryEngineTest {
         isPinned = true,
         createdAtEpochMs = 100L,
         updatedAtEpochMs = 200L,
-        blocks = listOf(
-            PostBlock("b1", "1", 0, PostBlockType.PARAGRAPH, "Compare battery life on flights", false, null, null, null, null)
-        )
+        userNotes = "Compare battery life on flights"
     )
 
     private val lamp = WishlistPost(
@@ -39,9 +35,7 @@ class SearchQueryEngineTest {
         isPinned = false,
         createdAtEpochMs = 300L,
         updatedAtEpochMs = 400L,
-        blocks = listOf(
-            PostBlock("b2", "2", 0, PostBlockType.LINK, "https://reviews.example.com/lamp", false, null, null, null, null)
-        )
+        userNotes = "Review: https://reviews.example.com/lamp"
     )
 
     private val keyboard = WishlistPost(
@@ -56,7 +50,7 @@ class SearchQueryEngineTest {
         isPinned = false,
         createdAtEpochMs = 500L,
         updatedAtEpochMs = 600L,
-        blocks = emptyList()
+        userNotes = ""
     )
 
     private val allPosts = listOf(sony, lamp, keyboard)
@@ -89,7 +83,7 @@ class SearchQueryEngineTest {
     }
 
     @Test
-    fun supportsStructuredFieldOperatorsAndFilenotesSearch() {
+    fun supportsStructuredFieldOperatorsAndUserNotesSearch() {
         val priceRange = SearchQueryEngine.applySearchFilterAndSort(
             allPosts,
             "price:50..250 currency:AUD",
@@ -106,13 +100,13 @@ class SearchQueryEngineTest {
         )
         assertEquals(listOf("2"), quotedStore.map { it.id })
 
-        val filenoteMatch = SearchQueryEngine.applySearchFilterAndSort(
+        val notesMatch = SearchQueryEngine.applySearchFilterAndSort(
             allPosts,
             "flights has:notes pinned:true",
             FilterState(),
             SortOption.RECENCY_NEWEST
         )
-        assertEquals(listOf("1"), filenoteMatch.map { it.id })
+        assertEquals(listOf("1"), notesMatch.map { it.id })
     }
 
     @Test
@@ -120,7 +114,6 @@ class SearchQueryEngineTest {
         val az = SearchQueryEngine.applySearchFilterAndSort(
             allPosts, "", FilterState(), SortOption.TITLE_AZ
         )
-        // Sony is pinned so it stays #1 even though Keychron < Minimalist < Sony alphabetically
         assertEquals(listOf("1", "3", "2"), az.map { it.id })
 
         val za = SearchQueryEngine.applySearchFilterAndSort(
@@ -144,7 +137,6 @@ class SearchQueryEngineTest {
         )
         assertEquals(listOf("3"), filtered.map { it.id })
 
-        // Unclosed quote & dangling AND should not throw
         val tolerant = SearchQueryEngine.applySearchFilterAndSort(
             allPosts,
             "(sony AND",

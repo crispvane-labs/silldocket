@@ -11,10 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         WishlistPostEntity::class,
         PostTagEntity::class,
-        PostTagCrossRef::class,
-        PostBlockEntity::class
+        PostTagCrossRef::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class SillDocketDatabase : RoomDatabase() {
@@ -99,6 +98,32 @@ abstract class SillDocketDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `wishlist_posts` ADD COLUMN `userNotes` TEXT NOT NULL DEFAULT ''")
+                // Preserve any prior text filenotes into userNotes before removing post_blocks
+                db.execSQL(
+                    """
+                    UPDATE `wishlist_posts`
+                    SET `userNotes` = COALESCE(
+                        (
+                            SELECT GROUP_CONCAT(`textContent`, char(10))
+                            FROM (
+                                SELECT `postId`, `textContent`
+                                FROM `post_blocks`
+                                WHERE `textContent` IS NOT NULL AND TRIM(`textContent`) != ''
+                                ORDER BY `sortOrder` ASC
+                            ) b
+                            WHERE b.`postId` = `wishlist_posts`.`id`
+                        ),
+                        ''
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE IF EXISTS `post_blocks`")
+            }
+        }
+
         fun getInstance(context: Context): SillDocketDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -106,7 +131,7 @@ abstract class SillDocketDatabase : RoomDatabase() {
                     SillDocketDatabase::class.java,
                     "silldocket.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }
