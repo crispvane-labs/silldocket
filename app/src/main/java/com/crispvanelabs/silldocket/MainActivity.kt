@@ -1,5 +1,6 @@
 package com.crispvanelabs.silldocket
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -9,9 +10,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import com.crispvanelabs.silldocket.data.db.SillDocketDatabase
+import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
+import com.crispvanelabs.silldocket.data.ingest.ProductLinkFetcher
+import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.data.prefs.ThemePreferencesRepository
 import com.crispvanelabs.silldocket.data.repo.WishlistRepository
@@ -20,15 +26,19 @@ import com.crispvanelabs.silldocket.ui.theme.SillDocketTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var incomingSharePayload by mutableStateOf<ExtractedSharePayload?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        captureShareIntent(intent)
 
         setContent {
             val prefsRepo = remember { ThemePreferencesRepository(applicationContext) }
             val wishlistRepo = remember {
                 WishlistRepository(SillDocketDatabase.getInstance(applicationContext).wishlistDao())
             }
+            val linkFetcher = remember { ProductLinkFetcher() }
             val themeMode by prefsRepo.themeMode.collectAsState(initial = ThemeMode.AUTO)
             val posts by wishlistRepo.posts.collectAsState(initial = emptyList())
             val scope = rememberCoroutineScope()
@@ -63,6 +73,11 @@ class MainActivity : ComponentActivity() {
                 WishlistFeedScreen(
                     posts = posts,
                     currentThemeMode = themeMode,
+                    pendingSharePayload = incomingSharePayload,
+                    onConsumeSharePayload = { incomingSharePayload = null },
+                    onFetchLinkMetadata = { url, fallbackTitle ->
+                        linkFetcher.fetchMetadata(url, fallbackTitle)
+                    },
                     onSelectThemeMode = { selectedMode ->
                         scope.launch {
                             prefsRepo.setThemeMode(selectedMode)
@@ -95,6 +110,22 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureShareIntent(intent)
+    }
+
+    private fun captureShareIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+            val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            SharedLinkExtractor.extract(sharedText, sharedSubject)?.let { payload ->
+                incomingSharePayload = payload
             }
         }
     }

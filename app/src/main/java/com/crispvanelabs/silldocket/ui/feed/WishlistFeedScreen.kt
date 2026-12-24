@@ -11,41 +11,60 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
+import com.crispvanelabs.silldocket.data.ingest.ParsedProductMetadata
+import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
+import com.crispvanelabs.silldocket.data.media.SillDocketImageLoader
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import com.crispvanelabs.silldocket.ui.composer.WishlistPostComposerDialog
 import com.crispvanelabs.silldocket.ui.composer.WishlistPostDraft
 import com.crispvanelabs.silldocket.ui.theme.SillDocketButton
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WishlistFeedScreen(
     posts: List<WishlistPost>,
     currentThemeMode: ThemeMode,
+    pendingSharePayload: ExtractedSharePayload?,
+    onConsumeSharePayload: () -> Unit,
+    onFetchLinkMetadata: suspend (url: String, fallbackTitle: String?) -> ParsedProductMetadata,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSavePost: (WishlistPostDraft) -> Unit,
     onTogglePin: (WishlistPost) -> Unit,
@@ -55,10 +74,46 @@ fun WishlistFeedScreen(
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var pasteUrlInput by remember { mutableStateOf("") }
+    var pasteError by remember { mutableStateOf<String?>(null) }
+    var isFetchingLink by remember { mutableStateOf(false) }
 
     var composerOpen by remember { mutableStateOf(false) }
     var editingPost by remember { mutableStateOf<WishlistPost?>(null) }
+    var prefilledMetadata by remember { mutableStateOf<ParsedProductMetadata?>(null) }
     var deletingPost by remember { mutableStateOf<WishlistPost?>(null) }
+
+    fun triggerLinkIngest(url: String, fallbackTitle: String?) {
+        scope.launch {
+            isFetchingLink = true
+            pasteError = null
+            val metadata = onFetchLinkMetadata(url, fallbackTitle)
+            isFetchingLink = false
+            editingPost = null
+            prefilledMetadata = metadata
+            composerOpen = true
+            pasteUrlInput = ""
+        }
+    }
+
+    LaunchedEffect(pendingSharePayload) {
+        if (pendingSharePayload != null) {
+            onConsumeSharePayload()
+            triggerLinkIngest(pendingSharePayload.url, pendingSharePayload.fallbackTitle)
+        }
+    }
+
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = fgColor,
+        unfocusedTextColor = fgColor,
+        focusedBorderColor = fgColor,
+        unfocusedBorderColor = fgColor,
+        focusedLabelColor = fgColor,
+        unfocusedLabelColor = fgColor,
+        cursorColor = fgColor
+    )
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -77,9 +132,10 @@ fun WishlistFeedScreen(
                     },
                     actions = {
                         SillDocketButton(
-                            label = "+ New Post",
+                            label = "+ Manual",
                             onClick = {
                                 editingPost = null
+                                prefilledMetadata = null
                                 composerOpen = true
                             },
                             modifier = Modifier.padding(end = 12.dp)
@@ -101,6 +157,61 @@ fun WishlistFeedScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            item(key = "quick_paste_card") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.5.dp, fgColor)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Paste Product Link (Amazon or Any Store)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = fgColor
+                        )
+                        OutlinedTextField(
+                            value = pasteUrlInput,
+                            onValueChange = {
+                                pasteUrlInput = it
+                                pasteError = null
+                            },
+                            label = { Text("https://www.amazon.com.au/... or share to SillDocket") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            colors = textFieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        pasteError?.let { err ->
+                            Text(
+                                text = "Error: $err",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = fgColor
+                            )
+                        }
+                        SillDocketButton(
+                            label = if (isFetchingLink) "Fetching Product Details..." else "Fetch & Create Post",
+                            isSelected = isFetchingLink,
+                            enabled = !isFetchingLink,
+                            onClick = {
+                                val extracted = SharedLinkExtractor.extract(pasteUrlInput)
+                                if (extracted == null) {
+                                    pasteError = "Paste a valid public http:// or https:// product URL."
+                                } else {
+                                    triggerLinkIngest(extracted.url, extracted.fallbackTitle)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
             item(key = "theme_switcher") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -153,16 +264,9 @@ fun WishlistFeedScreen(
                                 color = fgColor
                             )
                             Text(
-                                text = "Create your first structured wishlist post card with product title, merchant store, source link, price + currency country code, tags, target buy date, and pin state.",
+                                text = "Paste a product link above, share a link from your browser or Amazon app to SillDocket, or tap + Manual to create a post card.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = fgColor
-                            )
-                            SillDocketButton(
-                                label = "Create First Wishlist Post",
-                                onClick = {
-                                    editingPost = null
-                                    composerOpen = true
-                                }
                             )
                         }
                     }
@@ -180,6 +284,7 @@ fun WishlistFeedScreen(
                         onTogglePin = { onTogglePin(post) },
                         onEdit = {
                             editingPost = post
+                            prefilledMetadata = null
                             composerOpen = true
                         },
                         onDelete = { deletingPost = post }
@@ -192,14 +297,17 @@ fun WishlistFeedScreen(
     if (composerOpen) {
         WishlistPostComposerDialog(
             initialPost = editingPost,
+            prefilledMetadata = prefilledMetadata,
             onDismiss = {
                 composerOpen = false
                 editingPost = null
+                prefilledMetadata = null
             },
             onSave = { draft ->
                 onSavePost(draft)
                 composerOpen = false
                 editingPost = null
+                prefilledMetadata = null
             }
         )
     }
@@ -255,6 +363,8 @@ private fun WishlistProductCard(
 ) {
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
+    val context = LocalContext.current
+    val imageLoader = remember(context) { SillDocketImageLoader.get(context) }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -266,6 +376,29 @@ private fun WishlistProductCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            post.imageUrl?.takeIf { WishlistValidators.isSafeWebUrl(it) }?.let { safeImg ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.dp, fgColor)
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(safeImg)
+                            .crossfade(false)
+                            .build(),
+                        imageLoader = imageLoader,
+                        contentDescription = "${post.title} product image",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
