@@ -48,6 +48,7 @@ import com.crispvanelabs.silldocket.ui.merchants.MerchantStoresScreen
 import com.crispvanelabs.silldocket.ui.settings.SettingsScreen
 import com.crispvanelabs.silldocket.ui.tags.TagsScreen
 import com.crispvanelabs.silldocket.ui.theme.SillDocketTheme
+import com.crispvanelabs.silldocket.ui.theme.dismissKeyboardOnOutsideTap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -170,6 +171,7 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .dismissKeyboardOnOutsideTap()
                         .onPreviewKeyEvent { keyEvent ->
                             val combo = formatKeyEventCombo(keyEvent) ?: return@onPreviewKeyEvent false
                             val matchedAction = shortcuts.entries.firstOrNull { (_, bound) ->

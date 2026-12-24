@@ -125,6 +125,16 @@ class SearchQueryEngineTest {
             allPosts, "", FilterState(), SortOption.PRICE_LOW_HIGH
         )
         assertEquals(listOf("1", "2", "3"), lowHigh.map { it.id })
+
+        val targetNewest = SearchQueryEngine.applySearchFilterAndSort(
+            allPosts, "", FilterState(), SortOption.TARGET_DATE_NEWEST
+        )
+        assertEquals(listOf("1", "2", "3"), targetNewest.map { it.id })
+
+        val targetOldest = SearchQueryEngine.applySearchFilterAndSort(
+            allPosts, "", FilterState(), SortOption.TARGET_DATE_OLDEST
+        )
+        assertEquals(listOf("1", "2", "3"), targetOldest.map { it.id })
     }
 
     @Test

@@ -5,7 +5,8 @@ enum class SortOption(val displayLabel: String) {
     RECENCY_OLDEST("Recency (Oldest)"),
     TITLE_AZ("A–Z"),
     TITLE_ZA("Z–A"),
-    TARGET_DATE_SOONEST("Target Date"),
+    TARGET_DATE_NEWEST("Target Date (Newest)"),
+    TARGET_DATE_OLDEST("Target Date (Oldest)"),
     PRICE_LOW_HIGH("Price: Low–High"),
     PRICE_HIGH_LOW("Price: High–Low")
 }

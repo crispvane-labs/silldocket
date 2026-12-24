@@ -341,7 +341,10 @@ object SearchQueryEngine {
             SortOption.RECENCY_OLDEST -> compareBy<WishlistPost> { it.updatedAtEpochMs }
             SortOption.TITLE_AZ -> compareBy<WishlistPost> { it.title.lowercase(Locale.ROOT) }
             SortOption.TITLE_ZA -> compareByDescending<WishlistPost> { it.title.lowercase(Locale.ROOT) }
-            SortOption.TARGET_DATE_SOONEST -> compareBy<WishlistPost, LocalDate?>(nullsLast()) { it.targetBuyDate }
+            SortOption.TARGET_DATE_NEWEST -> compareBy<WishlistPost, LocalDate?>(
+                nullsLast(reverseOrder())
+            ) { it.targetBuyDate }
+            SortOption.TARGET_DATE_OLDEST -> compareBy<WishlistPost, LocalDate?>(nullsLast()) { it.targetBuyDate }
             SortOption.PRICE_LOW_HIGH -> compareBy<WishlistPost, BigDecimal?>(nullsLast()) { it.price?.toBigDecimal() }
             SortOption.PRICE_HIGH_LOW -> compareBy<WishlistPost, BigDecimal?>(
                 nullsLast(reverseOrder())
