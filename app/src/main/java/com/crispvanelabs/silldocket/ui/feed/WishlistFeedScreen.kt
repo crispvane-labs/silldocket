@@ -52,10 +52,14 @@ import com.crispvanelabs.silldocket.data.media.SillDocketImageLoader
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
+import com.crispvanelabs.silldocket.domain.search.FilterState
+import com.crispvanelabs.silldocket.domain.search.SearchQueryEngine
+import com.crispvanelabs.silldocket.domain.search.SortOption
 import com.crispvanelabs.silldocket.ui.composer.WishlistPostComposerDialog
 import com.crispvanelabs.silldocket.ui.composer.WishlistPostDraft
 import com.crispvanelabs.silldocket.ui.theme.SillDocketButton
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -81,10 +85,35 @@ fun WishlistFeedScreen(
     var pasteError by remember { mutableStateOf<String?>(null) }
     var isFetchingLink by remember { mutableStateOf(false) }
 
+    var searchQuery by remember { mutableStateOf("") }
+    var sortOption by remember { mutableStateOf(SortOption.RECENCY_NEWEST) }
+    var filterState by remember { mutableStateOf(FilterState()) }
+    var sortPanelExpanded by remember { mutableStateOf(false) }
+    var filterPanelExpanded by remember { mutableStateOf(false) }
+
     var composerOpen by remember { mutableStateOf(false) }
     var editingPost by remember { mutableStateOf<WishlistPost?>(null) }
     var prefilledMetadata by remember { mutableStateOf<ParsedProductMetadata?>(null) }
     var deletingPost by remember { mutableStateOf<WishlistPost?>(null) }
+
+    val availableTags = remember(posts) {
+        posts.flatMap { it.tags }.distinctBy { it.lowercase(Locale.ROOT) }.sortedBy { it.lowercase(Locale.ROOT) }
+    }
+    val availableMerchants = remember(posts) {
+        posts.map { it.merchantName }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.sortedBy { it.lowercase(Locale.ROOT) }
+    }
+    val availableCurrencies = remember(posts) {
+        posts.mapNotNull { it.price?.currencyCode }.distinct().sorted()
+    }
+
+    val visiblePosts = remember(posts, searchQuery, filterState, sortOption) {
+        SearchQueryEngine.applySearchFilterAndSort(
+            posts = posts,
+            query = searchQuery,
+            filterState = filterState,
+            sortOption = sortOption
+        )
+    }
 
     fun triggerLinkIngest(url: String, fallbackTitle: String?) {
         scope.launch {
@@ -213,6 +242,206 @@ fun WishlistFeedScreen(
                 }
             }
 
+            item(key = "search_filter_sort_card") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.5.dp, fgColor)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Search, Sort & Filter",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = fgColor
+                        )
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            label = { Text("Boolean & operators: AND, OR, NOT, \"phrase\", tag:, store:, price:, before:") },
+                            singleLine = true,
+                            colors = textFieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SillDocketButton(
+                                label = "Sort: ${sortOption.displayLabel}",
+                                isSelected = sortPanelExpanded,
+                                onClick = {
+                                    sortPanelExpanded = !sortPanelExpanded
+                                    if (sortPanelExpanded) filterPanelExpanded = false
+                                }
+                            )
+                            SillDocketButton(
+                                label = if (filterState.isEmpty) "Filters" else "Filters (${filterState.activeFilterCount})",
+                                isSelected = filterPanelExpanded || !filterState.isEmpty,
+                                onClick = {
+                                    filterPanelExpanded = !filterPanelExpanded
+                                    if (filterPanelExpanded) sortPanelExpanded = false
+                                }
+                            )
+                            if (searchQuery.isNotBlank() || !filterState.isEmpty) {
+                                SillDocketButton(
+                                    label = "Clear All",
+                                    onClick = {
+                                        searchQuery = ""
+                                        filterState = FilterState()
+                                    }
+                                )
+                            }
+                        }
+
+                        if (sortPanelExpanded) {
+                            HorizontalDivider(thickness = 1.dp, color = fgColor)
+                            Text(
+                                text = "Sort Order (Pinned posts always stay on top)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgColor
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SortOption.entries.forEach { option ->
+                                    SillDocketButton(
+                                        label = option.displayLabel,
+                                        isSelected = sortOption == option,
+                                        onClick = { sortOption = option }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (filterPanelExpanded) {
+                            HorizontalDivider(thickness = 1.dp, color = fgColor)
+                            Text(
+                                text = "Quick Filters",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgColor
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SillDocketButton(
+                                    label = "Pinned only",
+                                    isSelected = filterState.pinnedOnly,
+                                    onClick = { filterState = filterState.copy(pinnedOnly = !filterState.pinnedOnly) }
+                                )
+                                SillDocketButton(
+                                    label = "Has filenotes",
+                                    isSelected = filterState.hasFilenotesOnly,
+                                    onClick = { filterState = filterState.copy(hasFilenotesOnly = !filterState.hasFilenotesOnly) }
+                                )
+                                SillDocketButton(
+                                    label = "Has media",
+                                    isSelected = filterState.hasMediaOnly,
+                                    onClick = { filterState = filterState.copy(hasMediaOnly = !filterState.hasMediaOnly) }
+                                )
+                                SillDocketButton(
+                                    label = "Has target date",
+                                    isSelected = filterState.hasTargetDateOnly,
+                                    onClick = { filterState = filterState.copy(hasTargetDateOnly = !filterState.hasTargetDateOnly) }
+                                )
+                            }
+
+                            if (availableTags.isNotEmpty()) {
+                                Text(
+                                    text = "Tags",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fgColor
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    availableTags.forEach { tag ->
+                                        val selected = tag in filterState.selectedTags
+                                        SillDocketButton(
+                                            label = "#$tag",
+                                            isSelected = selected,
+                                            onClick = {
+                                                val updated = if (selected) filterState.selectedTags - tag else filterState.selectedTags + tag
+                                                filterState = filterState.copy(selectedTags = updated)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (availableMerchants.isNotEmpty()) {
+                                Text(
+                                    text = "Merchant Stores",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fgColor
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    availableMerchants.forEach { merchant ->
+                                        val selected = merchant in filterState.selectedMerchants
+                                        SillDocketButton(
+                                            label = merchant,
+                                            isSelected = selected,
+                                            onClick = {
+                                                val updated = if (selected) filterState.selectedMerchants - merchant else filterState.selectedMerchants + merchant
+                                                filterState = filterState.copy(selectedMerchants = updated)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (availableCurrencies.isNotEmpty()) {
+                                Text(
+                                    text = "Currencies",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fgColor
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    availableCurrencies.forEach { code ->
+                                        val selected = code in filterState.selectedCurrencies
+                                        SillDocketButton(
+                                            label = code,
+                                            isSelected = selected,
+                                            onClick = {
+                                                val updated = if (selected) filterState.selectedCurrencies - code else filterState.selectedCurrencies + code
+                                                filterState = filterState.copy(selectedCurrencies = updated)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (posts.isNotEmpty()) {
+                            Text(
+                                text = "Showing ${visiblePosts.size} of ${posts.size} posts",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgColor
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "theme_switcher") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -272,8 +501,41 @@ fun WishlistFeedScreen(
                         }
                     }
                 }
+            } else if (visiblePosts.isEmpty()) {
+                item(key = "empty_search_state") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = bgColor,
+                        border = BorderStroke(1.5.dp, fgColor)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "No Matching Wishlist Posts",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = fgColor
+                            )
+                            Text(
+                                text = "No posts matched your current search query or active filters.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgColor
+                            )
+                            SillDocketButton(
+                                label = "Clear Search & Filters",
+                                onClick = {
+                                    searchQuery = ""
+                                    filterState = FilterState()
+                                }
+                            )
+                        }
+                    }
+                }
             } else {
-                items(items = posts, key = { it.id }) { post ->
+                items(items = visiblePosts, key = { it.id }) { post ->
                     WishlistProductCard(
                         post = post,
                         onOpenDetail = { onOpenPostDetail(post) },
