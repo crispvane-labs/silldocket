@@ -41,7 +41,7 @@ import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import com.crispvanelabs.silldocket.ui.theme.SillDocketButton
-import com.crispvanelabs.silldocket.ui.theme.dismissKeyboardOnOutsideTap
+import com.crispvanelabs.silldocket.ui.theme.dismissKeyboardOnOutsideInteraction
 import java.time.LocalDate
 
 data class WishlistPostDraft(
@@ -124,7 +124,7 @@ fun WishlistPostComposerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .dismissKeyboardOnOutsideTap()
+                .dismissKeyboardOnOutsideInteraction()
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             shape = RoundedCornerShape(12.dp),
             color = bgColor,

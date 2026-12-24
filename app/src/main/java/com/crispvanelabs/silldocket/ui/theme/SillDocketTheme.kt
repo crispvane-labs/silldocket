@@ -1,6 +1,8 @@
 package com.crispvanelabs.silldocket.ui.theme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,10 +17,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -168,15 +176,48 @@ fun SillDocketButton(
     }
 }
 
-fun Modifier.dismissKeyboardOnOutsideTap(): Modifier = composed {
+fun Modifier.dismissKeyboardOnOutsideInteraction(): Modifier = composed {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    pointerInput(focusManager, keyboardController) {
-        detectTapGestures(
-            onTap = {
-                focusManager.clearFocus()
-                keyboardController?.hide()
+
+    val dismissOnScrollConnection = remember(focusManager, keyboardController) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available != Offset.Zero) {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                }
+                return Offset.Zero
             }
-        )
+        }
     }
+
+    this
+        .nestedScroll(dismissOnScrollConnection)
+        .pointerInput(focusManager, keyboardController) {
+            detectTapGestures(
+                onTap = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                }
+            )
+        }
+        .pointerInput(focusManager, keyboardController) {
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val startPos = down.position
+                var dismissed = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    if (!dismissed && !change.isConsumed && (change.position - startPos).getDistance() > slop) {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        dismissed = true
+                    }
+                }
+            }
+        }
 }
