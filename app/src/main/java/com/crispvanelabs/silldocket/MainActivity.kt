@@ -11,9 +11,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.crispvanelabs.silldocket.data.db.SillDocketDatabase
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.data.prefs.ThemePreferencesRepository
-import com.crispvanelabs.silldocket.ui.feed.WishlistShellScreen
+import com.crispvanelabs.silldocket.data.repo.WishlistRepository
+import com.crispvanelabs.silldocket.ui.feed.WishlistFeedScreen
 import com.crispvanelabs.silldocket.ui.theme.SillDocketTheme
 import kotlinx.coroutines.launch
 
@@ -24,7 +26,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefsRepo = remember { ThemePreferencesRepository(applicationContext) }
+            val wishlistRepo = remember {
+                WishlistRepository(SillDocketDatabase.getInstance(applicationContext).wishlistDao())
+            }
             val themeMode by prefsRepo.themeMode.collectAsState(initial = ThemeMode.AUTO)
+            val posts by wishlistRepo.posts.collectAsState(initial = emptyList())
             val scope = rememberCoroutineScope()
 
             val isDark = when (themeMode) {
@@ -54,11 +60,38 @@ class MainActivity : ComponentActivity() {
             }
 
             SillDocketTheme(themeMode = themeMode) {
-                WishlistShellScreen(
+                WishlistFeedScreen(
+                    posts = posts,
                     currentThemeMode = themeMode,
                     onSelectThemeMode = { selectedMode ->
                         scope.launch {
                             prefsRepo.setThemeMode(selectedMode)
+                        }
+                    },
+                    onSavePost = { draft ->
+                        scope.launch {
+                            wishlistRepo.savePost(
+                                existingId = draft.existingId,
+                                existingCreatedAtEpochMs = draft.existingCreatedAtEpochMs,
+                                title = draft.title,
+                                productUrl = draft.productUrl,
+                                merchantName = draft.merchantName,
+                                imageUrl = draft.imageUrl,
+                                price = draft.price,
+                                tags = draft.tags,
+                                targetBuyDate = draft.targetBuyDate,
+                                isPinned = draft.isPinned
+                            )
+                        }
+                    },
+                    onTogglePin = { post ->
+                        scope.launch {
+                            wishlistRepo.togglePinned(post.id, post.isPinned)
+                        }
+                    },
+                    onDeletePost = { post ->
+                        scope.launch {
+                            wishlistRepo.deletePost(post.id)
                         }
                     }
                 )

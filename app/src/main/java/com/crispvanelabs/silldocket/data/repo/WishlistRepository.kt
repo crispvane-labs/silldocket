@@ -1,0 +1,99 @@
+package com.crispvanelabs.silldocket.data.repo
+
+import com.crispvanelabs.silldocket.data.db.PostTagEntity
+import com.crispvanelabs.silldocket.data.db.WishlistDao
+import com.crispvanelabs.silldocket.data.db.WishlistPostEntity
+import com.crispvanelabs.silldocket.data.db.WishlistPostWithTags
+import com.crispvanelabs.silldocket.domain.model.PriceMoney
+import com.crispvanelabs.silldocket.domain.model.WishlistPost
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+import java.util.Locale
+import java.util.UUID
+
+class WishlistRepository(private val dao: WishlistDao) {
+
+    val posts: Flow<List<WishlistPost>> = dao.observeAllPosts().map { rows ->
+        rows.map { it.toDomain() }
+    }
+
+    suspend fun savePost(
+        existingId: String?,
+        existingCreatedAtEpochMs: Long?,
+        title: String,
+        productUrl: String,
+        merchantName: String,
+        imageUrl: String?,
+        price: PriceMoney?,
+        tags: List<String>,
+        targetBuyDate: LocalDate?,
+        isPinned: Boolean
+    ): String {
+        val now = System.currentTimeMillis()
+        val id = existingId ?: UUID.randomUUID().toString()
+        val entity = WishlistPostEntity(
+            id = id,
+            title = title.trim(),
+            productUrl = productUrl.trim(),
+            merchantName = merchantName.trim(),
+            imageUrl = imageUrl?.trim()?.ifEmpty { null },
+            priceMinorUnits = price?.minorUnits,
+            priceScale = price?.scale,
+            currencyCode = price?.currencyCode,
+            targetBuyDateEpochDay = targetBuyDate?.toEpochDay(),
+            isPinned = isPinned,
+            createdAtEpochMs = existingCreatedAtEpochMs ?: now,
+            updatedAtEpochMs = now
+        )
+        val tagEntities = tags.map { label ->
+            PostTagEntity(
+                slug = label.trim().lowercase(Locale.ROOT),
+                displayName = label.trim()
+            )
+        }
+        dao.upsertPostWithTags(entity, tagEntities)
+        return id
+    }
+
+    suspend fun togglePinned(postId: String, currentlyPinned: Boolean) {
+        dao.setPinned(
+            postId = postId,
+            isPinned = !currentlyPinned,
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun deletePost(postId: String) {
+        dao.deletePostById(postId)
+    }
+
+    private fun WishlistPostWithTags.toDomain(): WishlistPost {
+        val price = if (
+            post.priceMinorUnits != null &&
+            post.priceScale != null &&
+            !post.currencyCode.isNullOrBlank()
+        ) {
+            PriceMoney(
+                minorUnits = post.priceMinorUnits,
+                scale = post.priceScale,
+                currencyCode = post.currencyCode
+            )
+        } else {
+            null
+        }
+        return WishlistPost(
+            id = post.id,
+            title = post.title,
+            productUrl = post.productUrl,
+            merchantName = post.merchantName,
+            imageUrl = post.imageUrl,
+            price = price,
+            tags = tags.map { it.displayName }.sortedBy { it.lowercase(Locale.ROOT) },
+            targetBuyDate = post.targetBuyDateEpochDay?.let { LocalDate.ofEpochDay(it) },
+            isPinned = post.isPinned,
+            createdAtEpochMs = post.createdAtEpochMs,
+            updatedAtEpochMs = post.updatedAtEpochMs
+        )
+    }
+}
