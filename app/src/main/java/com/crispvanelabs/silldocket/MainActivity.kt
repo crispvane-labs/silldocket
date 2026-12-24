@@ -433,7 +433,7 @@ class MainActivity : ComponentActivity() {
             val data = intent.data
             if (data != null &&
                 data.scheme == "com.crispvanelabs.silldocket" &&
-                data.path == "/oauth2redirect"
+                data.host == "oauth2redirect"
             ) {
                 incomingOAuthCallback = OAuthCallbackPayload(
                     code = data.getQueryParameter("code"),

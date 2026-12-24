@@ -185,7 +185,7 @@ class BloggerApiV3Client {
     }
 
     companion object {
-        const val REDIRECT_URI = "com.crispvanelabs.silldocket:/oauth2redirect"
+        const val REDIRECT_URI = "com.crispvanelabs.silldocket://oauth2redirect"
         const val BLOGGER_SCOPE = "https://www.googleapis.com/auth/blogger"
         private const val AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
         private const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
