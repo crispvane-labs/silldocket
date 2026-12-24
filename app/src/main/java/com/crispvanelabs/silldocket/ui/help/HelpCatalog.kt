@@ -25,7 +25,7 @@ object HelpCatalog {
             id = "features_usage",
             title = "Features and Usage guide",
             summary = "Saving product links, Markdown notes, Tags window, filenotes, search, sorting, and live sync.",
-            body = "• Paste or Share Product Links: Paste an Amazon or any retail URL in the top box, or share a product directly from Chrome or shopping apps to SillDocket. Metadata is fetched on-device and saved immediately as a Markdown (.md) note.\n\n• Mixed-Media Filenotes: Open any item's Filenotes to add headings, notes, bullets, interactive checklists, reference links, EXIF-stripped local photos, and private PDF attachments.\n\n• Search, Tags, Sort & Filters: Tap Search to run Boolean and operator queries, tap Tags to open the dedicated Tags window (browse item counts, filter, rename, or delete tags), and pin priority items to stay at the top.\n\n• Markdown Folder & Live Sync: In Settings, choose any alternate folder (including Google Drive via Android's folder picker) for live bi-directional Markdown sync, switch Light/Dark/Auto modes, or assign optional hardware-keyboard shortcuts."
+            body = "• Paste or Share Product Links: Paste an Amazon or any retail URL in the top box, or share a product directly from Chrome or shopping apps to SillDocket. Metadata is fetched on-device and saved immediately as a Markdown (.md) note.\n\n• Plain-Text & Markdown Filenotes: Open any item's Filenotes to add headings, plain-text notes, bullets, interactive checklists, and reference links stored directly in your Markdown note.\n\n• Search, Tags, Sort & Filters: Tap Search to run Boolean and operator queries, tap Tags to open the dedicated Tags window (browse item counts, filter, rename, or delete tags), and pin priority items to stay at the top.\n\n• Markdown Folder & Live Sync: In Settings, choose any alternate folder (including Google Drive via Android's folder picker) for live bi-directional Markdown sync, switch Light/Dark/Auto modes, or assign optional hardware-keyboard shortcuts."
         ),
         HelpTopic(
             id = "legal_licenses",
@@ -36,8 +36,8 @@ object HelpCatalog {
         HelpTopic(
             id = "privacy_security",
             title = "Privacy & Security",
-            summary = "Zero-PII local Markdown storage, EXIF stripping, and APP 1.7–1.9 disclosure.",
-            body = "• Zero-PII Default: SillDocket collects no personal data, analytics, advertising IDs, or crash telemetry.\n\n• EXIF Metadata Stripping: Photos attached to your filenotes are re-encoded locally so GPS coordinates and camera metadata are stripped.\n\n• Automated Decision-Making (Australian Privacy Act APP 1.7–1.9): SillDocket does not perform automated decision-making using personal information.\n\n• Deletion: Deleting items removes their local database entries and Markdown (.md) notes. Uninstalling SillDocket removes all app-scoped data."
+            summary = "Zero-PII local Markdown storage and APP 1.7–1.9 disclosure.",
+            body = "• Zero-PII Default: SillDocket collects no personal data, analytics, advertising IDs, or crash telemetry.\n\n• Plain-Text & Markdown Storage: Your wishlist data is stored strictly as plain-text Markdown (.md) notes and structured links—no hidden media uploads or server-side scraping.\n\n• Automated Decision-Making (Australian Privacy Act APP 1.7–1.9): SillDocket does not perform automated decision-making using personal information.\n\n• Deletion: Deleting items removes their local database entries and Markdown (.md) notes. Uninstalling SillDocket removes all app-scoped data."
         ),
         HelpTopic(
             id = "report_concern",

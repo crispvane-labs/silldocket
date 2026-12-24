@@ -109,24 +109,6 @@ object MarkdownNoteCodec {
                             sb.append("- Link: [").append(url).append("](").append(url).append(")\n")
                         }
                     }
-                    PostBlockType.IMAGE -> {
-                        val name = block.displayName ?: "photo.jpg"
-                        val path = block.mediaRelativePath.orEmpty()
-                        sb.append("<!-- silldocket:image path=\"").append(path)
-                            .append("\" name=\"").append(name)
-                            .append("\" bytes=\"").append(block.fileSizeBytes ?: 0L)
-                            .append("\" -->\n")
-                        sb.append("![Private Photo: ").append(name).append("](").append(path).append(")\n\n")
-                    }
-                    PostBlockType.PDF_FILE -> {
-                        val name = block.displayName ?: "document.pdf"
-                        val path = block.mediaRelativePath.orEmpty()
-                        sb.append("<!-- silldocket:pdf path=\"").append(path)
-                            .append("\" name=\"").append(name)
-                            .append("\" bytes=\"").append(block.fileSizeBytes ?: 0L)
-                            .append("\" -->\n")
-                        sb.append("- Private PDF: [").append(name).append("](").append(path).append(")\n")
-                    }
                 }
             }
         }
@@ -224,40 +206,12 @@ object MarkdownNoteCodec {
         var order = 0
         val lines = section.lines()
         var i = 0
-        val mediaCommentRegex = Regex("""<!--\s*silldocket:(image|pdf)\s+path="([^"]*)"\s+name="([^"]*)"\s+bytes="(\d+)"\s*-->""")
         val linkLineRegex = Regex("""^-\s*Link:\s*\[[^\]]*]\((https?://[^)]+)\)\s*$""", RegexOption.IGNORE_CASE)
 
         while (i < lines.size) {
             val line = lines[i].trim()
             if (line.isEmpty()) {
                 i++
-                continue
-            }
-
-            val mediaMatch = mediaCommentRegex.matchEntire(line)
-            if (mediaMatch != null) {
-                val kind = mediaMatch.groupValues[1]
-                val path = mediaMatch.groupValues[2]
-                val name = mediaMatch.groupValues[3]
-                val bytes = mediaMatch.groupValues[4].toLongOrNull() ?: 0L
-                val blockType = if (kind == "image") PostBlockType.IMAGE else PostBlockType.PDF_FILE
-                val mime = if (kind == "image") "image/jpeg" else "application/pdf"
-                blocks.add(
-                    PostBlock(
-                        id = UUID.nameUUIDFromBytes("$postId:$order:$path".toByteArray()).toString(),
-                        postId = postId,
-                        sortOrder = order++,
-                        type = blockType,
-                        textContent = null,
-                        isChecked = false,
-                        mediaRelativePath = path,
-                        mimeType = mime,
-                        displayName = name,
-                        fileSizeBytes = bytes
-                    )
-                )
-                // Skip the companion markdown display line immediately following the comment
-                i += 2
                 continue
             }
 

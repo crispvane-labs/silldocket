@@ -40,7 +40,7 @@ class SearchQueryEngineTest {
         createdAtEpochMs = 300L,
         updatedAtEpochMs = 400L,
         blocks = listOf(
-            PostBlock("b2", "2", 0, PostBlockType.PDF_FILE, null, false, "media/2/spec.pdf", "application/pdf", "lamp_spec.pdf", 1024L)
+            PostBlock("b2", "2", 0, PostBlockType.LINK, "https://reviews.example.com/lamp", false, null, null, null, null)
         )
     )
 
@@ -100,7 +100,7 @@ class SearchQueryEngineTest {
 
         val quotedStore = SearchQueryEngine.applySearchFilterAndSort(
             allPosts,
-            "store:\"JB Hi-Fi\" has:media before:2027-02-01",
+            "store:\"JB Hi-Fi\" has:notes before:2027-02-01",
             FilterState(),
             SortOption.RECENCY_NEWEST
         )

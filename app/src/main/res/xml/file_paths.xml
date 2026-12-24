@@ -3,7 +3,4 @@
     <files-path
         name="exports"
         path="exports/" />
-    <files-path
-        name="media"
-        path="media/" />
 </paths>

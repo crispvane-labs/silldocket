@@ -1,6 +1,5 @@
 package com.crispvanelabs.silldocket.domain.search
 
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import java.math.BigDecimal
@@ -258,9 +257,6 @@ object SearchQueryEngine {
             }
             "has" -> when (value) {
                 "notes", "filenotes" -> post.blocks.isNotEmpty()
-                "media", "photo", "pdf", "attachment" -> post.blocks.any {
-                    it.type == PostBlockType.IMAGE || it.type == PostBlockType.PDF_FILE
-                }
                 "date", "targetdate" -> post.targetBuyDate != null
                 "price" -> post.price != null
                 "image" -> !post.imageUrl.isNullOrBlank()
@@ -318,10 +314,6 @@ object SearchQueryEngine {
     private fun matchesFilter(post: WishlistPost, filter: FilterState): Boolean {
         if (filter.pinnedOnly && !post.isPinned) return false
         if (filter.hasFilenotesOnly && post.blocks.isEmpty()) return false
-        if (filter.hasMediaOnly && post.blocks.none {
-                it.type == PostBlockType.IMAGE || it.type == PostBlockType.PDF_FILE
-            }
-        ) return false
         if (filter.hasTargetDateOnly && post.targetBuyDate == null) return false
 
         if (filter.selectedTags.isNotEmpty()) {

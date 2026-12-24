@@ -401,11 +401,6 @@ fun WishlistFeedScreen(
                                     onClick = { filterState = filterState.copy(hasFilenotesOnly = !filterState.hasFilenotesOnly) }
                                 )
                                 SillDocketButton(
-                                    label = "Has media",
-                                    isSelected = filterState.hasMediaOnly,
-                                    onClick = { filterState = filterState.copy(hasMediaOnly = !filterState.hasMediaOnly) }
-                                )
-                                SillDocketButton(
                                     label = "Has target date",
                                     isSelected = filterState.hasTargetDateOnly,
                                     onClick = { filterState = filterState.copy(hasTargetDateOnly = !filterState.hasTargetDateOnly) }

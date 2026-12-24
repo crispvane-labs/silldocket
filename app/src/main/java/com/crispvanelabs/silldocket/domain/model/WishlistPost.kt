@@ -13,9 +13,7 @@ enum class PostBlockType(val storageValue: String, val displayLabel: String) {
     PARAGRAPH("PARAGRAPH", "Note"),
     BULLET("BULLET", "Bullet"),
     CHECKLIST("CHECKLIST", "Checklist"),
-    LINK("LINK", "Link"),
-    IMAGE("IMAGE", "Photo"),
-    PDF_FILE("PDF_FILE", "PDF");
+    LINK("LINK", "Link");
 
     companion object {
         val TEXT_TYPES = listOf(HEADING, PARAGRAPH, BULLET, CHECKLIST, LINK)
@@ -160,14 +158,5 @@ object WishlistValidators {
 
     fun formatTargetBuyDate(date: LocalDate?): String {
         return date?.format(isoDateFormatter).orEmpty()
-    }
-
-    fun formatBytes(bytes: Long?): String {
-        val size = bytes ?: return ""
-        return when {
-            size < 1024L -> "$size B"
-            size < 1024L * 1024L -> String.format(Locale.ROOT, "%.1f KB", size / 1024.0)
-            else -> String.format(Locale.ROOT, "%.2f MB", size / (1024.0 * 1024.0))
-        }
     }
 }

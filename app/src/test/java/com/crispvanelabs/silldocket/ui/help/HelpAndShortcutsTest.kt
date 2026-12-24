@@ -21,7 +21,7 @@ class HelpAndShortcutsTest {
 
     @Test
     fun searchHelpFiltersTopicsLive() {
-        val results = HelpCatalog.filterTopics("EXIF")
+        val results = HelpCatalog.filterTopics("Zero-PII")
         assertTrue(results.any { it.id == "privacy_security" })
     }
 

@@ -16,7 +16,6 @@ data class FilterState(
     val selectedCurrencies: Set<String> = emptySet(),
     val pinnedOnly: Boolean = false,
     val hasFilenotesOnly: Boolean = false,
-    val hasMediaOnly: Boolean = false,
     val hasTargetDateOnly: Boolean = false
 ) {
     val activeFilterCount: Int
@@ -25,7 +24,6 @@ data class FilterState(
             selectedCurrencies.size +
             (if (pinnedOnly) 1 else 0) +
             (if (hasFilenotesOnly) 1 else 0) +
-            (if (hasMediaOnly) 1 else 0) +
             (if (hasTargetDateOnly) 1 else 0)
 
     val isEmpty: Boolean

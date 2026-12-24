@@ -2,8 +2,6 @@ package com.crispvanelabs.silldocket.ui.detail
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,25 +40,20 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.crispvanelabs.silldocket.data.markdown.MarkdownNoteCodec
-import com.crispvanelabs.silldocket.data.media.PrivateMediaStore
 import com.crispvanelabs.silldocket.data.media.SillDocketImageLoader
 import com.crispvanelabs.silldocket.domain.model.PostBlock
 import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import com.crispvanelabs.silldocket.ui.theme.SillDocketButton
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WishlistPostDetailScreen(
     post: WishlistPost,
-    mediaStore: PrivateMediaStore,
     onBack: () -> Unit,
     onTogglePin: () -> Unit,
     onAddTextBlock: (PostBlockType, String) -> Unit,
-    onAttachPhoto: suspend (Uri) -> Result<Unit>,
-    onAttachPdf: suspend (Uri) -> Result<Unit>,
     onToggleChecklist: (PostBlock) -> Unit,
     onDeleteBlock: (PostBlock) -> Unit,
     onSwapBlocks: (PostBlock, PostBlock) -> Unit,
@@ -71,44 +63,10 @@ fun WishlistPostDetailScreen(
     val fgColor = MaterialTheme.colorScheme.onBackground
     val context = LocalContext.current
     val imageLoader = remember(context) { SillDocketImageLoader.get(context) }
-    val scope = rememberCoroutineScope()
 
     var selectedType by remember { mutableStateOf(PostBlockType.PARAGRAPH) }
     var blockInput by remember { mutableStateOf("") }
     var blockError by remember { mutableStateOf<String?>(null) }
-    var isImportingMedia by remember { mutableStateOf(false) }
-
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                isImportingMedia = true
-                blockError = null
-                val result = onAttachPhoto(uri)
-                isImportingMedia = false
-                result.onFailure { err ->
-                    blockError = err.message ?: "Unable to attach photo."
-                }
-            }
-        }
-    }
-
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                isImportingMedia = true
-                blockError = null
-                val result = onAttachPdf(uri)
-                isImportingMedia = false
-                result.onFailure { err ->
-                    blockError = err.message ?: "Unable to attach PDF."
-                }
-            }
-        }
-    }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = fgColor,
@@ -129,7 +87,7 @@ fun WishlistPostDetailScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = "Filenotes & Post",
+                            text = "Filenotes & Note",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = fgColor
@@ -292,7 +250,7 @@ fun WishlistPostDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Add Mixed-Media Filenote",
+                            text = "Add Markdown Filenote",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = fgColor
@@ -324,11 +282,10 @@ fun WishlistPostDetailScreen(
                                 Text(
                                     when (selectedType) {
                                         PostBlockType.HEADING -> "Section heading..."
-                                        PostBlockType.PARAGRAPH -> "Write a filenote..."
+                                        PostBlockType.PARAGRAPH -> "Write a plain-text filenote..."
                                         PostBlockType.BULLET -> "Bullet item..."
                                         PostBlockType.CHECKLIST -> "Checklist task..."
                                         PostBlockType.LINK -> "Reference URL (https://...)..."
-                                        else -> "Filenote..."
                                     }
                                 )
                             },
@@ -345,41 +302,26 @@ fun WishlistPostDetailScreen(
                             )
                         }
 
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SillDocketButton(
-                                label = "Add ${selectedType.displayLabel}",
-                                isSelected = true,
-                                onClick = {
-                                    val clean = blockInput.trim()
-                                    when {
-                                        clean.isEmpty() -> {
-                                            blockError = "Enter text before adding a filenote block."
-                                        }
-                                        selectedType == PostBlockType.LINK && !WishlistValidators.isSafeWebUrl(clean) -> {
-                                            blockError = "Reference link must be a valid public http:// or https:// URL."
-                                        }
-                                        else -> {
-                                            onAddTextBlock(selectedType, clean)
-                                            blockInput = ""
-                                            blockError = null
-                                        }
+                        SillDocketButton(
+                            label = "Add ${selectedType.displayLabel}",
+                            isSelected = true,
+                            onClick = {
+                                val clean = blockInput.trim()
+                                when {
+                                    clean.isEmpty() -> {
+                                        blockError = "Enter text before adding a filenote block."
+                                    }
+                                    selectedType == PostBlockType.LINK && !WishlistValidators.isSafeWebUrl(clean) -> {
+                                        blockError = "Reference link must be a valid public http:// or https:// URL."
+                                    }
+                                    else -> {
+                                        onAddTextBlock(selectedType, clean)
+                                        blockInput = ""
+                                        blockError = null
                                     }
                                 }
-                            )
-                            SillDocketButton(
-                                label = if (isImportingMedia) "Importing..." else "+ Photo",
-                                enabled = !isImportingMedia,
-                                onClick = { photoPickerLauncher.launch(arrayOf("image/*")) }
-                            )
-                            SillDocketButton(
-                                label = if (isImportingMedia) "Importing..." else "+ PDF",
-                                enabled = !isImportingMedia,
-                                onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             }
@@ -393,7 +335,7 @@ fun WishlistPostDetailScreen(
                         border = BorderStroke(1.dp, fgColor)
                     ) {
                         Text(
-                            text = "No filenotes yet. Add headings, notes, bullets, checklists, reference links, EXIF-stripped photos, or private PDF attachments above.",
+                            text = "No filenotes yet. Add headings, plain-text notes, bullets, checklists, or reference links above—all saved directly inside your Markdown (.md) note.",
                             modifier = Modifier.padding(16.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = fgColor
@@ -404,7 +346,6 @@ fun WishlistPostDetailScreen(
                 itemsIndexed(items = post.blocks, key = { _, block -> block.id }) { index, block ->
                     PostBlockCard(
                         block = block,
-                        mediaStore = mediaStore,
                         canMoveUp = index > 0,
                         canMoveDown = index < post.blocks.lastIndex,
                         onToggleChecklist = { onToggleChecklist(block) },
@@ -422,7 +363,6 @@ fun WishlistPostDetailScreen(
 @Composable
 private fun PostBlockCard(
     block: PostBlock,
-    mediaStore: PrivateMediaStore,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onToggleChecklist: () -> Unit,
@@ -433,7 +373,6 @@ private fun PostBlockCard(
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
     val context = LocalContext.current
-    val imageLoader = remember(context) { SillDocketImageLoader.get(context) }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -491,57 +430,6 @@ private fun PostBlockCard(
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                 }
-                            }
-                        }
-                    )
-                }
-                PostBlockType.IMAGE -> {
-                    val localFile = block.mediaRelativePath?.let { mediaStore.resolveFile(it) }
-                    if (localFile != null) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = bgColor,
-                            border = BorderStroke(1.dp, fgColor)
-                        ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(localFile)
-                                    .crossfade(false)
-                                    .build(),
-                                imageLoader = imageLoader,
-                                contentDescription = block.displayName ?: "Private photo attachment",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(220.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        }
-                    }
-                    Text(
-                        text = "${block.displayName ?: "Photo"} (EXIF stripped · ${WishlistValidators.formatBytes(block.fileSizeBytes)})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = fgColor
-                    )
-                }
-                PostBlockType.PDF_FILE -> {
-                    Text(
-                        text = "PDF Attachment: ${block.displayName ?: "document.pdf"} (${WishlistValidators.formatBytes(block.fileSizeBytes)})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fgColor
-                    )
-                    SillDocketButton(
-                        label = "Open PDF",
-                        onClick = {
-                            val shareUri = block.mediaRelativePath?.let { mediaStore.getShareableReadUri(it) }
-                            if (shareUri != null) {
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(shareUri, "application/pdf")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                runCatching { context.startActivity(intent) }
                             }
                         }
                     )

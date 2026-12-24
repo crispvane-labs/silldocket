@@ -7,8 +7,6 @@ import com.crispvanelabs.silldocket.data.db.WishlistPostEntity
 import com.crispvanelabs.silldocket.data.db.WishlistPostWithTagsAndBlocks
 import com.crispvanelabs.silldocket.data.markdown.MarkdownFolderSyncEngine
 import com.crispvanelabs.silldocket.data.markdown.MarkdownNoteCodec
-import com.crispvanelabs.silldocket.data.media.ImportedMediaFile
-import com.crispvanelabs.silldocket.data.media.PrivateMediaStore
 import com.crispvanelabs.silldocket.domain.model.PostBlock
 import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
@@ -22,7 +20,6 @@ import java.util.UUID
 
 class WishlistRepository(
     private val dao: WishlistDao,
-    private val mediaStore: PrivateMediaStore,
     private val markdownSync: MarkdownFolderSyncEngine
 ) {
 
@@ -83,9 +80,7 @@ class WishlistRepository(
 
     suspend fun deletePost(postId: String) {
         val existing = dao.getPostEntityById(postId)
-        val mediaPaths = dao.getMediaPathsForPost(postId)
         dao.deletePostById(postId)
-        mediaPaths.forEach { mediaStore.deleteRelativeFile(it) }
         markdownSync.deleteSinglePostMarkdown(existing?.markdownFileName)
     }
 
@@ -113,30 +108,6 @@ class WishlistRepository(
         writePostToMarkdown(postId)
     }
 
-    suspend fun addMediaBlock(
-        postId: String,
-        type: PostBlockType,
-        media: ImportedMediaFile
-    ) {
-        val nextOrder = dao.getMaxBlockSortOrder(postId) + 1
-        dao.upsertBlock(
-            PostBlockEntity(
-                id = UUID.randomUUID().toString(),
-                postId = postId,
-                sortOrder = nextOrder,
-                blockType = type.storageValue,
-                textContent = null,
-                isChecked = false,
-                mediaRelativePath = media.relativePath,
-                mimeType = media.mimeType,
-                displayName = media.displayName,
-                fileSizeBytes = media.fileSizeBytes
-            )
-        )
-        dao.touchPost(postId, System.currentTimeMillis())
-        writePostToMarkdown(postId)
-    }
-
     suspend fun toggleChecklistBlock(postId: String, blockId: String, currentlyChecked: Boolean) {
         dao.setBlockChecked(blockId, !currentlyChecked)
         dao.touchPost(postId, System.currentTimeMillis())
@@ -145,7 +116,6 @@ class WishlistRepository(
 
     suspend fun deleteBlock(postId: String, block: PostBlock) {
         dao.deleteBlockById(block.id)
-        mediaStore.deleteRelativeFile(block.mediaRelativePath)
         dao.touchPost(postId, System.currentTimeMillis())
         writePostToMarkdown(postId)
     }

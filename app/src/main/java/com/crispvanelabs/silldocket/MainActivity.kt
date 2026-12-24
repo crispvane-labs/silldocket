@@ -34,7 +34,6 @@ import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
 import com.crispvanelabs.silldocket.data.ingest.ProductLinkFetcher
 import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
 import com.crispvanelabs.silldocket.data.markdown.MarkdownFolderSyncEngine
-import com.crispvanelabs.silldocket.data.media.PrivateMediaStore
 import com.crispvanelabs.silldocket.data.prefs.MarkdownStorageConfig
 import com.crispvanelabs.silldocket.data.prefs.MarkdownStoragePreferencesRepository
 import com.crispvanelabs.silldocket.data.prefs.ShortcutAction
@@ -42,7 +41,6 @@ import com.crispvanelabs.silldocket.data.prefs.ShortcutPreferencesRepository
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.data.prefs.ThemePreferencesRepository
 import com.crispvanelabs.silldocket.data.repo.WishlistRepository
-import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.ui.detail.WishlistPostDetailScreen
 import com.crispvanelabs.silldocket.ui.feed.WishlistFeedScreen
 import com.crispvanelabs.silldocket.ui.help.HelpScreen
@@ -74,11 +72,9 @@ class MainActivity : ComponentActivity() {
             val shortcutRepo = remember { ShortcutPreferencesRepository(applicationContext) }
             val storagePrefs = remember { MarkdownStoragePreferencesRepository(applicationContext) }
             val markdownSync = remember { MarkdownFolderSyncEngine(applicationContext, storagePrefs) }
-            val mediaStore = remember { PrivateMediaStore(applicationContext) }
             val wishlistRepo = remember {
                 WishlistRepository(
                     dao = SillDocketDatabase.getInstance(applicationContext).wishlistDao(),
-                    mediaStore = mediaStore,
                     markdownSync = markdownSync
                 )
             }
@@ -263,7 +259,6 @@ class MainActivity : ComponentActivity() {
                             if (selectedPost != null) {
                                 WishlistPostDetailScreen(
                                     post = selectedPost,
-                                    mediaStore = mediaStore,
                                     onBack = {
                                         selectedPostId = null
                                         destination = AppDestination.FEED
@@ -276,18 +271,6 @@ class MainActivity : ComponentActivity() {
                                     onAddTextBlock = { blockType, text ->
                                         scope.launch {
                                             wishlistRepo.addTextBlock(selectedPost.id, blockType, text)
-                                        }
-                                    },
-                                    onAttachPhoto = { uri ->
-                                        runCatching {
-                                            val imported = mediaStore.importExifStrippedPhoto(selectedPost.id, uri)
-                                            wishlistRepo.addMediaBlock(selectedPost.id, PostBlockType.IMAGE, imported)
-                                        }
-                                    },
-                                    onAttachPdf = { uri ->
-                                        runCatching {
-                                            val imported = mediaStore.importPrivatePdf(selectedPost.id, uri)
-                                            wishlistRepo.addMediaBlock(selectedPost.id, PostBlockType.PDF_FILE, imported)
                                         }
                                     },
                                     onToggleChecklist = { block ->
