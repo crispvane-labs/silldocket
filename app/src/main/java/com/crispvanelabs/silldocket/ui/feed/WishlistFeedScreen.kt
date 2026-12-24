@@ -49,7 +49,6 @@ import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
 import com.crispvanelabs.silldocket.data.ingest.ParsedProductMetadata
 import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
 import com.crispvanelabs.silldocket.data.media.SillDocketImageLoader
-import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import com.crispvanelabs.silldocket.domain.search.FilterState
@@ -65,11 +64,12 @@ import java.util.Locale
 @Composable
 fun WishlistFeedScreen(
     posts: List<WishlistPost>,
-    currentThemeMode: ThemeMode,
     pendingSharePayload: ExtractedSharePayload?,
+    externalNewPostTrigger: Int = 0,
     onConsumeSharePayload: () -> Unit,
     onFetchLinkMetadata: suspend (url: String, fallbackTitle: String?) -> ParsedProductMetadata,
-    onSelectThemeMode: (ThemeMode) -> Unit,
+    onOpenHelp: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSavePost: (WishlistPostDraft) -> Unit,
     onOpenPostDetail: (WishlistPost) -> Unit,
     onTogglePin: (WishlistPost) -> Unit,
@@ -135,6 +135,14 @@ fun WishlistFeedScreen(
         }
     }
 
+    LaunchedEffect(externalNewPostTrigger) {
+        if (externalNewPostTrigger > 0) {
+            editingPost = null
+            prefilledMetadata = null
+            composerOpen = true
+        }
+    }
+
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = fgColor,
         unfocusedTextColor = fgColor,
@@ -161,15 +169,27 @@ fun WishlistFeedScreen(
                         )
                     },
                     actions = {
-                        SillDocketButton(
-                            label = "+ Manual",
-                            onClick = {
-                                editingPost = null
-                                prefilledMetadata = null
-                                composerOpen = true
-                            },
-                            modifier = Modifier.padding(end = 12.dp)
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(end = 8.dp)
+                        ) {
+                            SillDocketButton(
+                                label = "Add",
+                                onClick = {
+                                    editingPost = null
+                                    prefilledMetadata = null
+                                    composerOpen = true
+                                }
+                            )
+                            SillDocketButton(
+                                label = "Help",
+                                onClick = onOpenHelp
+                            )
+                            SillDocketButton(
+                                label = "Settings",
+                                onClick = onOpenSettings
+                            )
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = bgColor,
@@ -437,39 +457,6 @@ fun WishlistFeedScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = fgColor
                             )
-                        }
-                    }
-                }
-            }
-
-            item(key = "theme_switcher") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = bgColor,
-                    border = BorderStroke(1.5.dp, fgColor)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Switch Light/Dark modes",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = fgColor
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ThemeMode.entries.forEach { mode ->
-                                SillDocketButton(
-                                    label = mode.displayLabel,
-                                    isSelected = currentThemeMode == mode,
-                                    onClick = { onSelectThemeMode(mode) }
-                                )
-                            }
                         }
                     }
                 }

@@ -146,6 +146,51 @@ class WishlistRepository(
         )
     }
 
+    suspend fun importBackupPosts(importedPosts: List<WishlistPost>): Int {
+        var count = 0
+        importedPosts.forEach { post ->
+            val entity = WishlistPostEntity(
+                id = post.id,
+                title = post.title,
+                productUrl = post.productUrl,
+                merchantName = post.merchantName,
+                imageUrl = post.imageUrl,
+                priceMinorUnits = post.price?.minorUnits,
+                priceScale = post.price?.scale,
+                currencyCode = post.price?.currencyCode,
+                targetBuyDateEpochDay = post.targetBuyDate?.toEpochDay(),
+                isPinned = post.isPinned,
+                createdAtEpochMs = post.createdAtEpochMs,
+                updatedAtEpochMs = post.updatedAtEpochMs
+            )
+            val tagEntities = post.tags.map { label ->
+                PostTagEntity(
+                    slug = label.trim().lowercase(Locale.ROOT),
+                    displayName = label.trim()
+                )
+            }
+            dao.upsertPostWithTags(entity, tagEntities)
+            post.blocks.forEach { block ->
+                dao.upsertBlock(
+                    PostBlockEntity(
+                        id = block.id,
+                        postId = post.id,
+                        sortOrder = block.sortOrder,
+                        blockType = block.type.storageValue,
+                        textContent = block.textContent,
+                        isChecked = block.isChecked,
+                        mediaRelativePath = block.mediaRelativePath,
+                        mimeType = block.mimeType,
+                        displayName = block.displayName,
+                        fileSizeBytes = block.fileSizeBytes
+                    )
+                )
+            }
+            count++
+        }
+        return count
+    }
+
     private fun WishlistPostWithTagsAndBlocks.toDomain(): WishlistPost {
         val price = if (
             post.priceMinorUnits != null &&
