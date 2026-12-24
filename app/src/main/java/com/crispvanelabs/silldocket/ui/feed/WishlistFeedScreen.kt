@@ -70,10 +70,13 @@ fun WishlistFeedScreen(
     pendingSharePayload: ExtractedSharePayload?,
     externalNewPostTrigger: Int = 0,
     externalTagFilter: String? = null,
+    externalMerchantFilter: String? = null,
     onConsumeExternalTagFilter: () -> Unit = {},
+    onConsumeExternalMerchantFilter: () -> Unit = {},
     onConsumeSharePayload: () -> Unit,
     onFetchLinkMetadata: suspend (url: String, fallbackTitle: String?) -> ParsedProductMetadata,
     onOpenTags: () -> Unit,
+    onOpenMerchants: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenSettings: () -> Unit,
     onSavePost: (WishlistPostDraft) -> Unit,
@@ -127,6 +130,13 @@ fun WishlistFeedScreen(
         if (!externalTagFilter.isNullOrBlank()) {
             filterState = filterState.copy(selectedTags = setOf(externalTagFilter))
             onConsumeExternalTagFilter()
+        }
+    }
+
+    LaunchedEffect(externalMerchantFilter) {
+        if (!externalMerchantFilter.isNullOrBlank()) {
+            filterState = filterState.copy(selectedMerchants = setOf(externalMerchantFilter))
+            onConsumeExternalMerchantFilter()
         }
     }
 
@@ -326,7 +336,13 @@ fun WishlistFeedScreen(
                             )
                             SillDocketButton(
                                 label = if (availableTags.isEmpty()) "Tags" else "Tags (${availableTags.size})",
+                                isSelected = filterState.selectedTags.isNotEmpty(),
                                 onClick = onOpenTags
+                            )
+                            SillDocketButton(
+                                label = if (availableMerchants.isEmpty()) "Merchant Stores" else "Merchant Stores (${availableMerchants.size})",
+                                isSelected = filterState.selectedMerchants.isNotEmpty(),
+                                onClick = onOpenMerchants
                             )
                             SillDocketButton(
                                 label = "Sort: ${sortOption.displayLabel}",
@@ -405,56 +421,6 @@ fun WishlistFeedScreen(
                                     isSelected = filterState.hasTargetDateOnly,
                                     onClick = { filterState = filterState.copy(hasTargetDateOnly = !filterState.hasTargetDateOnly) }
                                 )
-                            }
-
-                            if (availableTags.isNotEmpty()) {
-                                Text(
-                                    text = "Tags",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fgColor
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    availableTags.forEach { tag ->
-                                        val selected = tag in filterState.selectedTags
-                                        SillDocketButton(
-                                            label = "#$tag",
-                                            isSelected = selected,
-                                            onClick = {
-                                                val updated = if (selected) filterState.selectedTags - tag else filterState.selectedTags + tag
-                                                filterState = filterState.copy(selectedTags = updated)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (availableMerchants.isNotEmpty()) {
-                                Text(
-                                    text = "Merchant Stores",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fgColor
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    availableMerchants.forEach { merchant ->
-                                        val selected = merchant in filterState.selectedMerchants
-                                        SillDocketButton(
-                                            label = merchant,
-                                            isSelected = selected,
-                                            onClick = {
-                                                val updated = if (selected) filterState.selectedMerchants - merchant else filterState.selectedMerchants + merchant
-                                                filterState = filterState.copy(selectedMerchants = updated)
-                                            }
-                                        )
-                                    }
-                                }
                             }
 
                             if (availableCurrencies.isNotEmpty()) {

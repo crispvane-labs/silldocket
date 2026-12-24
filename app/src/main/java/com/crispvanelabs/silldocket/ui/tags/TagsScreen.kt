@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -30,16 +32,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
+import com.crispvanelabs.silldocket.domain.search.CatalogDirectory
+import com.crispvanelabs.silldocket.domain.search.DirectoryEntry
+import com.crispvanelabs.silldocket.domain.search.DirectorySortOption
 import com.crispvanelabs.silldocket.ui.theme.SillDocketButton
 import java.util.Locale
-
-data class TagSummary(
-    val name: String,
-    val postCount: Int
-)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -53,34 +55,21 @@ fun TagsScreen(
 ) {
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var tagSearchInput by remember { mutableStateOf("") }
-    var renamingTag by remember { mutableStateOf<TagSummary?>(null) }
+    var activeTagQuery by remember { mutableStateOf("") }
+    var sortOption by remember { mutableStateOf(DirectorySortOption.RECENCY) }
+    var renamingTag by remember { mutableStateOf<DirectoryEntry?>(null) }
     var renameDraft by remember { mutableStateOf("") }
-    var deletingTag by remember { mutableStateOf<TagSummary?>(null) }
+    var deletingTag by remember { mutableStateOf<DirectoryEntry?>(null) }
 
     val allTagSummaries = remember(posts) {
-        val counts = linkedMapOf<String, Pair<String, Int>>()
-        posts.forEach { post ->
-            post.tags.forEach { tag ->
-                val slug = tag.lowercase(Locale.ROOT)
-                val existing = counts[slug]
-                if (existing == null) {
-                    counts[slug] = tag to 1
-                } else {
-                    counts[slug] = existing.first to (existing.second + 1)
-                }
-            }
-        }
-        counts.values
-            .map { (name, count) -> TagSummary(name = name, postCount = count) }
-            .sortedBy { it.name.lowercase(Locale.ROOT) }
+        CatalogDirectory.buildTags(posts, "", DirectorySortOption.RECENCY)
     }
 
-    val visibleTags = remember(allTagSummaries, tagSearchInput) {
-        val needle = tagSearchInput.trim().lowercase(Locale.ROOT)
-        if (needle.isEmpty()) allTagSummaries
-        else allTagSummaries.filter { it.name.lowercase(Locale.ROOT).contains(needle) }
+    val visibleTags = remember(posts, activeTagQuery, sortOption) {
+        CatalogDirectory.buildTags(posts, activeTagQuery, sortOption)
     }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
@@ -143,24 +132,69 @@ fun TagsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Browse & Manage Tags",
+                            text = "Search & Sort Tags",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = fgColor
                         )
                         OutlinedTextField(
                             value = tagSearchInput,
-                            onValueChange = { tagSearchInput = it },
-                            label = { Text("Filter tags by name...") },
+                            onValueChange = {
+                                tagSearchInput = it
+                                activeTagQuery = it
+                            },
+                            label = { Text("Search tags by name...") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    activeTagQuery = tagSearchInput.trim()
+                                    keyboardController?.hide()
+                                }
+                            ),
                             colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        if (tagSearchInput.isNotBlank()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             SillDocketButton(
-                                label = "Clear",
-                                onClick = { tagSearchInput = "" }
+                                label = "Search",
+                                isSelected = activeTagQuery.isNotBlank(),
+                                onClick = {
+                                    activeTagQuery = tagSearchInput.trim()
+                                    keyboardController?.hide()
+                                }
                             )
+                            if (tagSearchInput.isNotBlank() || activeTagQuery.isNotBlank()) {
+                                SillDocketButton(
+                                    label = "Clear",
+                                    onClick = {
+                                        tagSearchInput = ""
+                                        activeTagQuery = ""
+                                    }
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = 1.dp, color = fgColor)
+                        Text(
+                            text = "Sort By",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fgColor
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DirectorySortOption.entries.forEach { option ->
+                                SillDocketButton(
+                                    label = option.displayLabel,
+                                    isSelected = sortOption == option,
+                                    onClick = { sortOption = option }
+                                )
+                            }
                         }
                     }
                 }
@@ -185,7 +219,7 @@ fun TagsScreen(
                                 color = fgColor
                             )
                             Text(
-                                text = "Add comma-separated tags when creating or editing any wishlist note. All tags will appear here with item counts, quick filtering, rename, and delete controls.",
+                                text = "Add comma-separated tags when creating or editing any wishlist note. All tags will appear here with item counts, search, Recency / A–Z / Z–A sorting, rename, and delete controls.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = fgColor
                             )
@@ -201,7 +235,7 @@ fun TagsScreen(
                         border = BorderStroke(1.dp, fgColor)
                     ) {
                         Text(
-                            text = "No tags matched \"$tagSearchInput\".",
+                            text = "No tags matched \"$activeTagQuery\".",
                             modifier = Modifier.padding(16.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = fgColor

@@ -44,6 +44,7 @@ import com.crispvanelabs.silldocket.data.repo.WishlistRepository
 import com.crispvanelabs.silldocket.ui.detail.WishlistPostDetailScreen
 import com.crispvanelabs.silldocket.ui.feed.WishlistFeedScreen
 import com.crispvanelabs.silldocket.ui.help.HelpScreen
+import com.crispvanelabs.silldocket.ui.merchants.MerchantStoresScreen
 import com.crispvanelabs.silldocket.ui.settings.SettingsScreen
 import com.crispvanelabs.silldocket.ui.tags.TagsScreen
 import com.crispvanelabs.silldocket.ui.theme.SillDocketTheme
@@ -55,6 +56,7 @@ private enum class AppDestination {
     FEED,
     DETAIL,
     TAGS,
+    MERCHANTS,
     SETTINGS,
     HELP
 }
@@ -93,6 +95,7 @@ class MainActivity : ComponentActivity() {
             var selectedPostId by remember { mutableStateOf<String?>(null) }
             var newPostShortcutTrigger by remember { mutableIntStateOf(0) }
             var externalTagFilter by remember { mutableStateOf<String?>(null) }
+            var externalMerchantFilter by remember { mutableStateOf<String?>(null) }
             var markdownSyncStatus by remember { mutableStateOf<String?>(null) }
 
             suspend fun runBidirectionalSync() {
@@ -207,6 +210,16 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
+                        AppDestination.MERCHANTS -> {
+                            MerchantStoresScreen(
+                                posts = posts,
+                                onBack = { destination = AppDestination.FEED },
+                                onSelectMerchantToFilterFeed = { merchantName ->
+                                    externalMerchantFilter = merchantName
+                                    destination = AppDestination.FEED
+                                }
+                            )
+                        }
                         AppDestination.SETTINGS -> {
                             SettingsScreen(
                                 currentThemeMode = themeMode,
@@ -299,12 +312,15 @@ class MainActivity : ComponentActivity() {
                                 pendingSharePayload = incomingSharePayload,
                                 externalNewPostTrigger = newPostShortcutTrigger,
                                 externalTagFilter = externalTagFilter,
+                                externalMerchantFilter = externalMerchantFilter,
                                 onConsumeExternalTagFilter = { externalTagFilter = null },
+                                onConsumeExternalMerchantFilter = { externalMerchantFilter = null },
                                 onConsumeSharePayload = { incomingSharePayload = null },
                                 onFetchLinkMetadata = { url, fallbackTitle ->
                                     linkFetcher.fetchMetadata(url, fallbackTitle)
                                 },
                                 onOpenTags = { destination = AppDestination.TAGS },
+                                onOpenMerchants = { destination = AppDestination.MERCHANTS },
                                 onOpenHelp = { destination = AppDestination.HELP },
                                 onOpenSettings = { destination = AppDestination.SETTINGS },
                                 onSavePost = { draft ->
