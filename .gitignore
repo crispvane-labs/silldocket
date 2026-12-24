@@ -1,0 +1,26 @@
+# Gradle & Android Studio
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+*.hprof
+
+# Signing & Secrets (NEVER commit)
+*.jks
+*.keystore
+*.p8
+*.p12
+.env
+.env.*
+keystore.properties
+
+# Release artifacts & dual-target dist
+dist/
+*.aab
+*.apk
+
+# OS & Temp
+.DS_Store
+Thumbs.db
