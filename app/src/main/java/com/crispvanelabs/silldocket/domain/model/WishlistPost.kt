@@ -8,6 +8,38 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
 
+enum class PostBlockType(val storageValue: String, val displayLabel: String) {
+    HEADING("HEADING", "Heading"),
+    PARAGRAPH("PARAGRAPH", "Note"),
+    BULLET("BULLET", "Bullet"),
+    CHECKLIST("CHECKLIST", "Checklist"),
+    LINK("LINK", "Link"),
+    IMAGE("IMAGE", "Photo"),
+    PDF_FILE("PDF_FILE", "PDF");
+
+    companion object {
+        val TEXT_TYPES = listOf(HEADING, PARAGRAPH, BULLET, CHECKLIST, LINK)
+
+        fun fromStorageValue(raw: String?): PostBlockType {
+            return entries.firstOrNull { it.storageValue.equals(raw, ignoreCase = true) }
+                ?: PARAGRAPH
+        }
+    }
+}
+
+data class PostBlock(
+    val id: String,
+    val postId: String,
+    val sortOrder: Int,
+    val type: PostBlockType,
+    val textContent: String?,
+    val isChecked: Boolean,
+    val mediaRelativePath: String?,
+    val mimeType: String?,
+    val displayName: String?,
+    val fileSizeBytes: Long?
+)
+
 data class PriceMoney(
     val minorUnits: Long,
     val scale: Int,
@@ -59,7 +91,8 @@ data class WishlistPost(
     val targetBuyDate: LocalDate?,
     val isPinned: Boolean,
     val createdAtEpochMs: Long,
-    val updatedAtEpochMs: Long
+    val updatedAtEpochMs: Long,
+    val blocks: List<PostBlock> = emptyList()
 )
 
 object WishlistValidators {
@@ -126,5 +159,14 @@ object WishlistValidators {
 
     fun formatTargetBuyDate(date: LocalDate?): String {
         return date?.format(isoDateFormatter).orEmpty()
+    }
+
+    fun formatBytes(bytes: Long?): String {
+        val size = bytes ?: return ""
+        return when {
+            size < 1024L -> "$size B"
+            size < 1024L * 1024L -> String.format(Locale.ROOT, "%.1f KB", size / 1024.0)
+            else -> String.format(Locale.ROOT, "%.2f MB", size / (1024.0 * 1024.0))
+        }
     }
 }

@@ -67,6 +67,7 @@ fun WishlistFeedScreen(
     onFetchLinkMetadata: suspend (url: String, fallbackTitle: String?) -> ParsedProductMetadata,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSavePost: (WishlistPostDraft) -> Unit,
+    onOpenPostDetail: (WishlistPost) -> Unit,
     onTogglePin: (WishlistPost) -> Unit,
     onDeletePost: (WishlistPost) -> Unit,
     modifier: Modifier = Modifier
@@ -275,6 +276,7 @@ fun WishlistFeedScreen(
                 items(items = posts, key = { it.id }) { post ->
                     WishlistProductCard(
                         post = post,
+                        onOpenDetail = { onOpenPostDetail(post) },
                         onOpenLink = {
                             if (WishlistValidators.isSafeWebUrl(post.productUrl)) {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(post.productUrl))
@@ -356,6 +358,7 @@ fun WishlistFeedScreen(
 @Composable
 private fun WishlistProductCard(
     post: WishlistPost,
+    onOpenDetail: () -> Unit,
     onOpenLink: () -> Unit,
     onTogglePin: () -> Unit,
     onEdit: () -> Unit,
@@ -475,6 +478,10 @@ private fun WishlistProductCard(
                     label = if (post.isPinned) "Pinned" else "Pin",
                     isSelected = post.isPinned,
                     onClick = onTogglePin
+                )
+                SillDocketButton(
+                    label = if (post.blocks.isEmpty()) "Filenotes" else "Filenotes (${post.blocks.size})",
+                    onClick = onOpenDetail
                 )
                 SillDocketButton(
                     label = "Open Link",

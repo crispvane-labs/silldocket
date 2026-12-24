@@ -12,7 +12,7 @@ interface WishlistDao {
 
     @Transaction
     @Query("SELECT * FROM wishlist_posts ORDER BY isPinned DESC, updatedAtEpochMs DESC")
-    fun observeAllPosts(): Flow<List<WishlistPostWithTags>>
+    fun observeAllPosts(): Flow<List<WishlistPostWithTagsAndBlocks>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPost(post: WishlistPostEntity)
@@ -39,6 +39,41 @@ interface WishlistDao {
     @Query("UPDATE wishlist_posts SET isPinned = :isPinned, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :postId")
     suspend fun setPinned(postId: String, isPinned: Boolean, updatedAtEpochMs: Long)
 
+    @Query("UPDATE wishlist_posts SET updatedAtEpochMs = :updatedAtEpochMs WHERE id = :postId")
+    suspend fun touchPost(postId: String, updatedAtEpochMs: Long)
+
     @Query("DELETE FROM wishlist_posts WHERE id = :postId")
     suspend fun deletePostById(postId: String)
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM post_blocks WHERE postId = :postId")
+    suspend fun getMaxBlockSortOrder(postId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBlock(block: PostBlockEntity)
+
+    @Query("UPDATE post_blocks SET isChecked = :isChecked WHERE id = :blockId")
+    suspend fun setBlockChecked(blockId: String, isChecked: Boolean)
+
+    @Query("UPDATE post_blocks SET sortOrder = :sortOrder WHERE id = :blockId")
+    suspend fun setBlockSortOrder(blockId: String, sortOrder: Int)
+
+    @Query("DELETE FROM post_blocks WHERE id = :blockId")
+    suspend fun deleteBlockById(blockId: String)
+
+    @Query("SELECT mediaRelativePath FROM post_blocks WHERE postId = :postId AND mediaRelativePath IS NOT NULL")
+    suspend fun getMediaPathsForPost(postId: String): List<String>
+
+    @Transaction
+    suspend fun swapBlockOrders(
+        firstId: String,
+        firstNewOrder: Int,
+        secondId: String,
+        secondNewOrder: Int,
+        postId: String,
+        updatedAtEpochMs: Long
+    ) {
+        setBlockSortOrder(firstId, firstNewOrder)
+        setBlockSortOrder(secondId, secondNewOrder)
+        touchPost(postId, updatedAtEpochMs)
+    }
 }

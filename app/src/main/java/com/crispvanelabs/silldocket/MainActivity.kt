@@ -18,9 +18,12 @@ import com.crispvanelabs.silldocket.data.db.SillDocketDatabase
 import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
 import com.crispvanelabs.silldocket.data.ingest.ProductLinkFetcher
 import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
+import com.crispvanelabs.silldocket.data.media.PrivateMediaStore
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
 import com.crispvanelabs.silldocket.data.prefs.ThemePreferencesRepository
 import com.crispvanelabs.silldocket.data.repo.WishlistRepository
+import com.crispvanelabs.silldocket.domain.model.PostBlockType
+import com.crispvanelabs.silldocket.ui.detail.WishlistPostDetailScreen
 import com.crispvanelabs.silldocket.ui.feed.WishlistFeedScreen
 import com.crispvanelabs.silldocket.ui.theme.SillDocketTheme
 import kotlinx.coroutines.launch
@@ -35,13 +38,19 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefsRepo = remember { ThemePreferencesRepository(applicationContext) }
+            val mediaStore = remember { PrivateMediaStore(applicationContext) }
             val wishlistRepo = remember {
-                WishlistRepository(SillDocketDatabase.getInstance(applicationContext).wishlistDao())
+                WishlistRepository(
+                    dao = SillDocketDatabase.getInstance(applicationContext).wishlistDao(),
+                    mediaStore = mediaStore
+                )
             }
             val linkFetcher = remember { ProductLinkFetcher() }
             val themeMode by prefsRepo.themeMode.collectAsState(initial = ThemeMode.AUTO)
             val posts by wishlistRepo.posts.collectAsState(initial = emptyList())
             val scope = rememberCoroutineScope()
+
+            var selectedPostId by remember { mutableStateOf<String?>(null) }
 
             val isDark = when (themeMode) {
                 ThemeMode.LIGHT -> false
@@ -70,46 +79,95 @@ class MainActivity : ComponentActivity() {
             }
 
             SillDocketTheme(themeMode = themeMode) {
-                WishlistFeedScreen(
-                    posts = posts,
-                    currentThemeMode = themeMode,
-                    pendingSharePayload = incomingSharePayload,
-                    onConsumeSharePayload = { incomingSharePayload = null },
-                    onFetchLinkMetadata = { url, fallbackTitle ->
-                        linkFetcher.fetchMetadata(url, fallbackTitle)
-                    },
-                    onSelectThemeMode = { selectedMode ->
-                        scope.launch {
-                            prefsRepo.setThemeMode(selectedMode)
+                val selectedPost = selectedPostId?.let { id -> posts.firstOrNull { it.id == id } }
+                if (selectedPost != null) {
+                    WishlistPostDetailScreen(
+                        post = selectedPost,
+                        mediaStore = mediaStore,
+                        onBack = { selectedPostId = null },
+                        onTogglePin = {
+                            scope.launch {
+                                wishlistRepo.togglePinned(selectedPost.id, selectedPost.isPinned)
+                            }
+                        },
+                        onAddTextBlock = { blockType, text ->
+                            scope.launch {
+                                wishlistRepo.addTextBlock(selectedPost.id, blockType, text)
+                            }
+                        },
+                        onAttachPhoto = { uri ->
+                            runCatching {
+                                val imported = mediaStore.importExifStrippedPhoto(selectedPost.id, uri)
+                                wishlistRepo.addMediaBlock(selectedPost.id, PostBlockType.IMAGE, imported)
+                            }
+                        },
+                        onAttachPdf = { uri ->
+                            runCatching {
+                                val imported = mediaStore.importPrivatePdf(selectedPost.id, uri)
+                                wishlistRepo.addMediaBlock(selectedPost.id, PostBlockType.PDF_FILE, imported)
+                            }
+                        },
+                        onToggleChecklist = { block ->
+                            scope.launch {
+                                wishlistRepo.toggleChecklistBlock(selectedPost.id, block.id, block.isChecked)
+                            }
+                        },
+                        onDeleteBlock = { block ->
+                            scope.launch {
+                                wishlistRepo.deleteBlock(selectedPost.id, block)
+                            }
+                        },
+                        onSwapBlocks = { first, second ->
+                            scope.launch {
+                                wishlistRepo.swapBlocks(selectedPost.id, first, second)
+                            }
                         }
-                    },
-                    onSavePost = { draft ->
-                        scope.launch {
-                            wishlistRepo.savePost(
-                                existingId = draft.existingId,
-                                existingCreatedAtEpochMs = draft.existingCreatedAtEpochMs,
-                                title = draft.title,
-                                productUrl = draft.productUrl,
-                                merchantName = draft.merchantName,
-                                imageUrl = draft.imageUrl,
-                                price = draft.price,
-                                tags = draft.tags,
-                                targetBuyDate = draft.targetBuyDate,
-                                isPinned = draft.isPinned
-                            )
+                    )
+                } else {
+                    WishlistFeedScreen(
+                        posts = posts,
+                        currentThemeMode = themeMode,
+                        pendingSharePayload = incomingSharePayload,
+                        onConsumeSharePayload = { incomingSharePayload = null },
+                        onFetchLinkMetadata = { url, fallbackTitle ->
+                            linkFetcher.fetchMetadata(url, fallbackTitle)
+                        },
+                        onSelectThemeMode = { selectedMode ->
+                            scope.launch {
+                                prefsRepo.setThemeMode(selectedMode)
+                            }
+                        },
+                        onSavePost = { draft ->
+                            scope.launch {
+                                wishlistRepo.savePost(
+                                    existingId = draft.existingId,
+                                    existingCreatedAtEpochMs = draft.existingCreatedAtEpochMs,
+                                    title = draft.title,
+                                    productUrl = draft.productUrl,
+                                    merchantName = draft.merchantName,
+                                    imageUrl = draft.imageUrl,
+                                    price = draft.price,
+                                    tags = draft.tags,
+                                    targetBuyDate = draft.targetBuyDate,
+                                    isPinned = draft.isPinned
+                                )
+                            }
+                        },
+                        onOpenPostDetail = { post ->
+                            selectedPostId = post.id
+                        },
+                        onTogglePin = { post ->
+                            scope.launch {
+                                wishlistRepo.togglePinned(post.id, post.isPinned)
+                            }
+                        },
+                        onDeletePost = { post ->
+                            scope.launch {
+                                wishlistRepo.deletePost(post.id)
+                            }
                         }
-                    },
-                    onTogglePin = { post ->
-                        scope.launch {
-                            wishlistRepo.togglePinned(post.id, post.isPinned)
-                        }
-                    },
-                    onDeletePost = { post ->
-                        scope.launch {
-                            wishlistRepo.deletePost(post.id)
-                        }
-                    }
-                )
+                    )
+                }
             }
         }
     }

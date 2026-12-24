@@ -1,9 +1,14 @@
 package com.crispvanelabs.silldocket.data.repo
 
+import com.crispvanelabs.silldocket.data.db.PostBlockEntity
 import com.crispvanelabs.silldocket.data.db.PostTagEntity
 import com.crispvanelabs.silldocket.data.db.WishlistDao
 import com.crispvanelabs.silldocket.data.db.WishlistPostEntity
-import com.crispvanelabs.silldocket.data.db.WishlistPostWithTags
+import com.crispvanelabs.silldocket.data.db.WishlistPostWithTagsAndBlocks
+import com.crispvanelabs.silldocket.data.media.ImportedMediaFile
+import com.crispvanelabs.silldocket.data.media.PrivateMediaStore
+import com.crispvanelabs.silldocket.domain.model.PostBlock
+import com.crispvanelabs.silldocket.domain.model.PostBlockType
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import kotlinx.coroutines.flow.Flow
@@ -12,7 +17,10 @@ import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 
-class WishlistRepository(private val dao: WishlistDao) {
+class WishlistRepository(
+    private val dao: WishlistDao,
+    private val mediaStore: PrivateMediaStore
+) {
 
     val posts: Flow<List<WishlistPost>> = dao.observeAllPosts().map { rows ->
         rows.map { it.toDomain() }
@@ -65,10 +73,80 @@ class WishlistRepository(private val dao: WishlistDao) {
     }
 
     suspend fun deletePost(postId: String) {
+        val mediaPaths = dao.getMediaPathsForPost(postId)
         dao.deletePostById(postId)
+        mediaPaths.forEach { mediaStore.deleteRelativeFile(it) }
     }
 
-    private fun WishlistPostWithTags.toDomain(): WishlistPost {
+    suspend fun addTextBlock(
+        postId: String,
+        type: PostBlockType,
+        textContent: String
+    ) {
+        val nextOrder = dao.getMaxBlockSortOrder(postId) + 1
+        dao.upsertBlock(
+            PostBlockEntity(
+                id = UUID.randomUUID().toString(),
+                postId = postId,
+                sortOrder = nextOrder,
+                blockType = type.storageValue,
+                textContent = textContent.trim(),
+                isChecked = false,
+                mediaRelativePath = null,
+                mimeType = null,
+                displayName = null,
+                fileSizeBytes = null
+            )
+        )
+        dao.touchPost(postId, System.currentTimeMillis())
+    }
+
+    suspend fun addMediaBlock(
+        postId: String,
+        type: PostBlockType,
+        media: ImportedMediaFile
+    ) {
+        val nextOrder = dao.getMaxBlockSortOrder(postId) + 1
+        dao.upsertBlock(
+            PostBlockEntity(
+                id = UUID.randomUUID().toString(),
+                postId = postId,
+                sortOrder = nextOrder,
+                blockType = type.storageValue,
+                textContent = null,
+                isChecked = false,
+                mediaRelativePath = media.relativePath,
+                mimeType = media.mimeType,
+                displayName = media.displayName,
+                fileSizeBytes = media.fileSizeBytes
+            )
+        )
+        dao.touchPost(postId, System.currentTimeMillis())
+    }
+
+    suspend fun toggleChecklistBlock(postId: String, blockId: String, currentlyChecked: Boolean) {
+        dao.setBlockChecked(blockId, !currentlyChecked)
+        dao.touchPost(postId, System.currentTimeMillis())
+    }
+
+    suspend fun deleteBlock(postId: String, block: PostBlock) {
+        dao.deleteBlockById(block.id)
+        mediaStore.deleteRelativeFile(block.mediaRelativePath)
+        dao.touchPost(postId, System.currentTimeMillis())
+    }
+
+    suspend fun swapBlocks(postId: String, first: PostBlock, second: PostBlock) {
+        dao.swapBlockOrders(
+            firstId = first.id,
+            firstNewOrder = second.sortOrder,
+            secondId = second.id,
+            secondNewOrder = first.sortOrder,
+            postId = postId,
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun WishlistPostWithTagsAndBlocks.toDomain(): WishlistPost {
         val price = if (
             post.priceMinorUnits != null &&
             post.priceScale != null &&
@@ -93,7 +171,23 @@ class WishlistRepository(private val dao: WishlistDao) {
             targetBuyDate = post.targetBuyDateEpochDay?.let { LocalDate.ofEpochDay(it) },
             isPinned = post.isPinned,
             createdAtEpochMs = post.createdAtEpochMs,
-            updatedAtEpochMs = post.updatedAtEpochMs
+            updatedAtEpochMs = post.updatedAtEpochMs,
+            blocks = blocks
+                .sortedBy { it.sortOrder }
+                .map { b ->
+                    PostBlock(
+                        id = b.id,
+                        postId = b.postId,
+                        sortOrder = b.sortOrder,
+                        type = PostBlockType.fromStorageValue(b.blockType),
+                        textContent = b.textContent,
+                        isChecked = b.isChecked,
+                        mediaRelativePath = b.mediaRelativePath,
+                        mimeType = b.mimeType,
+                        displayName = b.displayName,
+                        fileSizeBytes = b.fileSizeBytes
+                    )
+                }
         )
     }
 }

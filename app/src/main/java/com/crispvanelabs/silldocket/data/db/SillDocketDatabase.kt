@@ -4,14 +4,17 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
         WishlistPostEntity::class,
         PostTagEntity::class,
-        PostTagCrossRef::class
+        PostTagCrossRef::class,
+        PostBlockEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SillDocketDatabase : RoomDatabase() {
@@ -21,13 +24,42 @@ abstract class SillDocketDatabase : RoomDatabase() {
         @Volatile
         private var instance: SillDocketDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `post_blocks` (
+                        `id` TEXT NOT NULL,
+                        `postId` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `blockType` TEXT NOT NULL,
+                        `textContent` TEXT,
+                        `isChecked` INTEGER NOT NULL,
+                        `mediaRelativePath` TEXT,
+                        `mimeType` TEXT,
+                        `displayName` TEXT,
+                        `fileSizeBytes` INTEGER,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`postId`) REFERENCES `wishlist_posts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_post_blocks_postId_sortOrder` ON `post_blocks` (`postId`, `sortOrder`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SillDocketDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     SillDocketDatabase::class.java,
                     "silldocket.db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }
