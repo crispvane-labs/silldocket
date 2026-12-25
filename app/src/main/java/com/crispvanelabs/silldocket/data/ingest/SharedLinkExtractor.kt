@@ -20,7 +20,9 @@ object SharedLinkExtractor {
     fun extract(rawText: String?, rawSubject: String? = null): ExtractedSharePayload? {
         val text = rawText.orEmpty().trim()
         val match = urlRegex.find(text) ?: return null
-        val candidateUrl = match.value.trimEnd('.', ',', ';', '!', '?')
+        val candidateUrl = WishlistValidators.sanitizeTrackingParams(
+            match.value.trimEnd('.', ',', ';', '!', '?')
+        )
         if (!WishlistValidators.isSafeWebUrl(candidateUrl)) return null
 
         val remainder = text.replace(match.value, "")

@@ -20,7 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEvent
@@ -36,6 +36,8 @@ import com.crispvanelabs.silldocket.data.ingest.ExtractedShareImagePayload
 import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
 import com.crispvanelabs.silldocket.data.ingest.ProductLinkFetcher
 import com.crispvanelabs.silldocket.data.ingest.ScreenshotOcrExtractor
+import com.crispvanelabs.silldocket.data.ingest.ShareIntentPolicy
+
 import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
 import com.crispvanelabs.silldocket.data.markdown.MarkdownFolderSyncEngine
 import com.crispvanelabs.silldocket.data.prefs.MarkdownStorageConfig
@@ -73,7 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        captureIncomingIntent(intent)
+        captureIncomingIntent(intent, isRestoredFromSavedState = savedInstanceState != null)
 
         setContent {
             val prefsRepo = remember { ThemePreferencesRepository(applicationContext) }
@@ -95,7 +97,6 @@ class MainActivity : ComponentActivity() {
                 initial = MarkdownStorageConfig(null, null, true)
             )
             val posts by wishlistRepo.posts.collectAsState(initial = emptyList())
-            val latestPosts by rememberUpdatedState(posts)
             val scope = rememberCoroutineScope()
 
             var destination by remember { mutableStateOf(AppDestination.FEED) }
@@ -107,7 +108,7 @@ class MainActivity : ComponentActivity() {
 
             suspend fun runBidirectionalSync() {
                 markdownSync.syncBidirectionally(
-                    localPosts = latestPosts,
+                    loadLocalPosts = { wishlistRepo.currentPosts() },
                     onUpsertFromMarkdown = { parsed -> wishlistRepo.upsertFromMarkdownSync(parsed) },
                     onRecordMarkdownFileName = { postId, fileName ->
                         wishlistRepo.recordMarkdownFileName(postId, fileName)
@@ -369,21 +370,26 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        captureIncomingIntent(intent)
+        captureIncomingIntent(intent, isRestoredFromSavedState = false)
     }
 
-    private fun captureIncomingIntent(intent: Intent?) {
+    private fun captureIncomingIntent(intent: Intent?, isRestoredFromSavedState: Boolean) {
         if (intent?.action != Intent.ACTION_SEND) return
-        val mimeType = intent.type.orEmpty()
-        when {
-            mimeType == "text/plain" -> {
-                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-                val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        val isLaunchedFromHistory =
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!ShareIntentPolicy.shouldProcessShareIntent(isRestoredFromSavedState, isLaunchedFromHistory)) {
+            return
+        }
+        val sharedText = ShareIntentPolicy.clampSharedText(readStringExtraSafely(intent, Intent.EXTRA_TEXT))
+        val sharedSubject = ShareIntentPolicy.clampSharedText(readStringExtraSafely(intent, Intent.EXTRA_SUBJECT))
+        when (ShareIntentPolicy.classifyShareMimeType(intent.type)) {
+            ShareIntentPolicy.ShareKind.UNSUPPORTED -> Unit
+            ShareIntentPolicy.ShareKind.TEXT -> {
                 SharedLinkExtractor.extract(sharedText, sharedSubject)?.let { payload ->
                     incomingSharePayload = payload
                 }
             }
-            mimeType.startsWith("image/") -> {
+            ShareIntentPolicy.ShareKind.IMAGE -> {
                 val extraStreamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
@@ -392,14 +398,29 @@ class MainActivity : ComponentActivity() {
                 }
                 val clipUri: Uri? = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
                 val imageUri: Uri? = extraStreamUri ?: clipUri ?: intent.data
-                if (imageUri != null) {
+                if (imageUri != null &&
+                    ShareIntentPolicy.isAcceptableSharedImageUri(
+                        scheme = imageUri.scheme,
+                        authority = imageUri.authority,
+                        ownPackageName = packageName
+                    )
+                ) {
                     incomingShareImagePayload = ExtractedShareImagePayload(
                         imageUri = imageUri,
-                        extraText = intent.getStringExtra(Intent.EXTRA_TEXT),
-                        extraSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                        extraText = sharedText,
+                        extraSubject = sharedSubject
                     )
                 }
             }
+        }
+    }
+
+    /** Extras come from other apps: a malformed / hostile Bundle must never crash the launch. */
+    private fun readStringExtraSafely(intent: Intent, key: String): String? {
+        return try {
+            intent.getCharSequenceExtra(key)?.toString()
+        } catch (_: RuntimeException) {
+            null
         }
     }
 

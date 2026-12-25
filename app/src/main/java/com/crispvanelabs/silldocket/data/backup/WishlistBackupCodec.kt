@@ -1,5 +1,10 @@
 package com.crispvanelabs.silldocket.data.backup
 
+import com.crispvanelabs.silldocket.data.MAX_MERCHANT_CHARS
+import com.crispvanelabs.silldocket.data.MAX_TITLE_CHARS
+import com.crispvanelabs.silldocket.data.cleanSingleLineText
+import com.crispvanelabs.silldocket.data.markdown.MarkdownNoteCodec
+import com.crispvanelabs.silldocket.data.optTextOrEmpty
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
@@ -51,18 +56,26 @@ object WishlistBackupCodec {
 
             for (i in 0 until postsArray.length()) {
                 val obj = postsArray.optJSONObject(i) ?: continue
-                val title = obj.optString("title").trim()
-                val productUrl = obj.optString("productUrl").trim()
-                val merchantName = obj.optString("merchantName").trim().ifEmpty {
+                val title = cleanSingleLineText(obj.optTextOrEmpty("title"), MAX_TITLE_CHARS)
+                val productUrl = obj.optTextOrEmpty("productUrl").trim()
+                val merchantName = cleanSingleLineText(obj.optTextOrEmpty("merchantName"), MAX_MERCHANT_CHARS).ifEmpty {
                     WishlistValidators.inferMerchantFromUrl(productUrl).ifBlank { "Online Store" }
                 }
                 if (title.isEmpty() || !WishlistValidators.isSafeWebUrl(productUrl)) continue
 
-                val id = obj.optString("id").trim().ifEmpty { UUID.randomUUID().toString() }
-                val rawPrice = obj.optString("priceAmount").trim()
-                val rawCurrency = obj.optString("currencyCode").trim()
+                // IDs become primary keys and part of note file names: keep only a safe alphabet.
+                // An unusable ID is mapped deterministically so re-importing never duplicates posts.
+                val rawId = obj.optTextOrEmpty("id").trim()
+                val id = when {
+                    MarkdownNoteCodec.isSafePostId(rawId) -> rawId
+                    rawId.isNotEmpty() ->
+                        UUID.nameUUIDFromBytes("silldocket-backup:$rawId".toByteArray(Charsets.UTF_8)).toString()
+                    else -> UUID.randomUUID().toString()
+                }
+                val rawPrice = obj.optTextOrEmpty("priceAmount").trim()
+                val rawCurrency = obj.optTextOrEmpty("currencyCode").trim()
                 val price = PriceMoney.parse(rawPrice, rawCurrency)
-                val targetBuyDate = WishlistValidators.parseTargetBuyDate(obj.optString("targetBuyDate"))
+                val targetBuyDate = WishlistValidators.parseTargetBuyDate(obj.optTextOrEmpty("targetBuyDate"))
                 val isPinned = obj.optBoolean("isPinned", false)
                 val now = System.currentTimeMillis()
                 val createdAt = obj.optLong("createdAtEpochMs", now)
@@ -72,19 +85,20 @@ object WishlistBackupCodec {
                 val tagsArray = obj.optJSONArray("tags")
                 if (tagsArray != null) {
                     for (t in 0 until tagsArray.length()) {
-                        val tag = tagsArray.optString(t).trim()
+                        val tag = tagsArray.optTextOrEmpty(t).trim()
                         if (tag.isNotEmpty()) tags.add(tag)
                     }
                 }
 
                 // Support both v2 userNotes and legacy v1 blocks array
-                val directNotes = obj.optString("userNotes").trimEnd()
+                val directNotes = obj.optTextOrEmpty("userNotes").trimEnd()
                 val legacyNotes = if (directNotes.isEmpty()) {
                     val blocksArray = obj.optJSONArray("blocks")
                     buildString {
                         if (blocksArray != null) {
                             for (b in 0 until blocksArray.length()) {
-                                val text = blocksArray.optJSONObject(b)?.optString("textContent")?.trim().orEmpty()
+                                val text = blocksArray.optJSONObject(b)?.optTextOrEmpty("textContent")?.trim().orEmpty()
+
                                 if (text.isNotEmpty()) {
                                     if (isNotEmpty()) append('\n')
                                     append(text)

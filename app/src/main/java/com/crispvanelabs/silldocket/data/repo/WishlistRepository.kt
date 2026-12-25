@@ -8,6 +8,7 @@ import com.crispvanelabs.silldocket.data.markdown.MarkdownFolderSyncEngine
 import com.crispvanelabs.silldocket.data.markdown.MarkdownNoteCodec
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
+import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -41,7 +42,7 @@ class WishlistRepository(
         val entity = WishlistPostEntity(
             id = id,
             title = title.trim(),
-            productUrl = productUrl.trim(),
+            productUrl = WishlistValidators.sanitizeTrackingParams(productUrl.trim()),
             merchantName = merchantName.trim(),
             priceMinorUnits = price?.minorUnits,
             priceScale = price?.scale,
@@ -60,9 +61,13 @@ class WishlistRepository(
             )
         }
         dao.upsertPostWithTags(entity, tagEntities)
+        markdownSync.clearDeletion(id)
         writePostToMarkdown(id)
         return id
     }
+
+    /** Current database state (not a UI snapshot); used by sync while it holds its lock. */
+    suspend fun currentPosts(): List<WishlistPost> = posts.first()
 
     suspend fun togglePinned(postId: String, currentlyPinned: Boolean) {
         dao.setPinned(
@@ -105,6 +110,8 @@ class WishlistRepository(
 
     suspend fun deletePost(postId: String) {
         val existing = dao.getPostEntityById(postId)
+        // Tombstone first: a sync pass racing with this delete must not resurrect the post.
+        markdownSync.recordDeletion(postId, existing?.markdownFileName)
         dao.deletePostById(postId)
         markdownSync.deleteSinglePostMarkdown(existing?.markdownFileName)
     }
@@ -148,7 +155,8 @@ class WishlistRepository(
             createdAtEpochMs = post.createdAtEpochMs,
             updatedAtEpochMs = post.updatedAtEpochMs,
             userNotes = post.userNotes,
-            markdownFileName = post.markdownFileName ?: MarkdownNoteCodec.buildFileName(post)
+            markdownFileName = MarkdownNoteCodec.buildFileName(post)
+
         )
         val tagEntities = post.tags.map { label ->
             PostTagEntity(
@@ -167,6 +175,7 @@ class WishlistRepository(
         var count = 0
         importedPosts.forEach { post ->
             upsertFromMarkdownSync(post)
+            markdownSync.clearDeletion(post.id)
             writePostToMarkdown(post.id)
             count++
         }

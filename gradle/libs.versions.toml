@@ -14,6 +14,7 @@ jsoup = "1.18.3"
 mlkitTextRecognition = "19.0.2"
 junit = "4.13.2"
 orgJson = "20240303"
+sqliteJdbc = "3.47.1.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -35,6 +36,8 @@ jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 mlkit-text-recognition = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition", version.ref = "mlkitTextRecognition" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
+
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

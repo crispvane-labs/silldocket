@@ -39,8 +39,13 @@ object SearchQueryEngine {
         return sortPinnedFirst(filtered, sortOption)
     }
 
+    /** Bounds that keep parsing of hostile / pasted input cheap and stack-safe. */
+    internal const val MAX_QUERY_CHARS = 2_000
+    internal const val MAX_QUERY_TOKENS = 256
+    internal const val MAX_NESTING_DEPTH = 32
+
     fun parse(rawQuery: String): QueryNode? {
-        val tokens = tokenize(rawQuery)
+        val tokens = tokenize(rawQuery.take(MAX_QUERY_CHARS)).take(MAX_QUERY_TOKENS)
         if (tokens.isEmpty()) return null
         val parser = RecursiveParser(tokens)
         return parser.parseExpression()
@@ -131,7 +136,10 @@ object SearchQueryEngine {
         return tokens
     }
 
+    private val nonWordRegex = Regex("[^\\p{L}\\p{N}]+")
+
     private fun isKnownField(field: String): Boolean {
+
         return field in setOf(
             "tag", "store", "merchant", "currency", "price", "before", "after", "pinned", "has"
         )
@@ -140,7 +148,25 @@ object SearchQueryEngine {
     private class RecursiveParser(private val tokens: List<Token>) {
         private var pos = 0
 
-        fun parseExpression(): QueryNode? = parseOr()
+        private var depth = 0
+
+        /**
+         * Parses the whole token list. Stray tokens that cannot start an expression (a leading
+         * `OR`, an unmatched `)`, an empty `()`) are skipped instead of discarding the rest of
+         * the query, which previously turned e.g. `OR kettle` into "match everything".
+         */
+        fun parseExpression(): QueryNode? {
+            var result: QueryNode? = null
+            while (pos < tokens.size) {
+                val before = pos
+                val node = parseOr()
+                if (node != null) {
+                    result = result?.let { QueryNode.And(it, node) } ?: node
+                }
+                if (pos == before) pos++
+            }
+            return result
+        }
 
         private fun parseOr(): QueryNode? {
             var left = parseAnd() ?: return null
@@ -175,8 +201,14 @@ object SearchQueryEngine {
             val next = peek() ?: return null
             if (next is Token.Not || next is Token.Minus) {
                 advance()
-                val child = parseUnary() ?: return null
-                return QueryNode.Not(child)
+                if (depth >= MAX_NESTING_DEPTH) return null
+                depth++
+                val child = try {
+                    parseUnary()
+                } finally {
+                    depth--
+                }
+                return child?.let { QueryNode.Not(it) }
             }
             return parsePrimary()
         }
@@ -186,7 +218,13 @@ object SearchQueryEngine {
             return when (next) {
                 is Token.LParen -> {
                     advance()
-                    val expr = parseOr()
+                    if (depth >= MAX_NESTING_DEPTH) return null
+                    depth++
+                    val expr = try {
+                        parseOr()
+                    } finally {
+                        depth--
+                    }
                     if (peek() is Token.RParen) advance()
                     expr
                 }
@@ -200,10 +238,8 @@ object SearchQueryEngine {
                         QueryNode.Term(value = cleanVal, isPhrase = next.isQuoted, isPrefix = isPrefix)
                     }
                 }
-                else -> {
-                    advance()
-                    null
-                }
+                // An operator or ")" cannot start a primary: leave it for the caller to handle.
+                else -> null
             }
         }
 
@@ -237,7 +273,8 @@ object SearchQueryEngine {
         }.lowercase(Locale.ROOT)
 
         return if (term.isPrefix) {
-            corpus.split(Regex("[^a-z0-9]+")).any { word -> word.startsWith(needle) }
+            // Unicode-aware word split so prefix search also works for non-ASCII titles and tags.
+            corpus.split(nonWordRegex).any { word -> word.startsWith(needle) }
         } else {
             corpus.contains(needle)
         }

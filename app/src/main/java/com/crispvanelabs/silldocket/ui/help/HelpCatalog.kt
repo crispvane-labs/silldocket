@@ -19,7 +19,7 @@ object HelpCatalog {
             id = "about",
             title = "About",
             summary = "Version, Markdown-first architecture, and brand notice.",
-            body = "SillDocket (v0.2.7) is a privacy-first, Markdown-first Android wishlist app. Every saved product link and its metadata, tags, target buy date, and User's Notes are stored as a single editable Markdown (.md) note in your Documents/SillDocket folder (or an alternate folder such as Google Drive with live bi-directional sync).\n\nPublic documentation & privacy pages: https://crispvanelabs.com/silldocket"
+            body = "SillDocket (v0.2.8) is a privacy-first, Markdown-first Android wishlist app. Every saved product link and its metadata, tags, target buy date, and User's Notes are stored as a single editable Markdown (.md) note in your Documents/SillDocket folder (or an alternate folder such as Google Drive with live bi-directional sync).\n\nPublic documentation & privacy pages: https://crispvanelabs.com/silldocket"
         ),
         HelpTopic(
             id = "features_usage",
@@ -37,7 +37,7 @@ object HelpCatalog {
             id = "privacy_security",
             title = "Privacy & Security",
             summary = "Zero-PII local Markdown storage and APP 1.7–1.9 disclosure.",
-            body = "• Zero-PII Default: SillDocket collects no personal data, analytics, advertising IDs, or crash telemetry.\n\n• Plain-Text & Markdown Storage: Your wishlist data is stored strictly as plain-text Markdown (.md) notes and structured links—no hidden media uploads or server-side scraping.\n\n• Automated Decision-Making (Australian Privacy Act APP 1.7–1.9): SillDocket does not perform automated decision-making using personal information.\n\n• Deletion: Deleting items removes their local database entries and Markdown (.md) notes. Uninstalling SillDocket removes all app-scoped data."
+            body = "• Zero-PII Default: SillDocket itself collects no personal data, analytics, advertising IDs, or crash telemetry.\n\n• Google ML Kit Diagnostics: Screenshot text recognition is provided by Google Play services ML Kit. Your screenshots and recognised text stay on this device, but Google's component may send Google its own diagnostics (device model, OS version, app package and version, a per-installation identifier, performance metrics, and error codes).\n\n• Link Previews: Fetching a product link contacts that merchant's website directly from your device after tracking parameters are removed.\n\n• Plain-Text & Markdown Storage: Your wishlist data is stored strictly as plain-text Markdown (.md) notes and structured links—no hidden media uploads or server-side scraping.\n\n• Automated Decision-Making (Australian Privacy Act APP 1.7–1.9): SillDocket does not perform automated decision-making using personal information.\n\n• Deletion: Deleting items removes their local database entries and Markdown (.md) notes. A small on-device deletion record (item ID, time, note file name) is kept for up to 90 days so folder sync cannot restore a deleted item. Uninstalling SillDocket removes all app-scoped data."
         ),
         HelpTopic(
             id = "report_concern",

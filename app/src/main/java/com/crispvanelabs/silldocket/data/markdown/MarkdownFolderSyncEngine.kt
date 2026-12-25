@@ -12,7 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 
 data class MarkdownSyncReport(
     val writtenCount: Int,
@@ -56,83 +58,79 @@ class MarkdownFolderSyncEngine(
     }
 
     suspend fun deleteSinglePostMarkdown(fileName: String?) = withContext(Dispatchers.IO) {
-        if (fileName.isNullOrBlank()) return@withContext
+        if (!MarkdownNoteCodec.isSafeNoteFileName(fileName)) return@withContext
         syncMutex.withLock {
-            runCatching {
-                val cfg = storagePrefs.currentConfig()
-                if (cfg.isUsingAlternateFolder) {
-                    val tree = resolveSafTree(cfg.customTreeUri!!) ?: return@runCatching
-                    tree.findFile(fileName)?.delete()
-                } else {
-                    val file = File(getDefaultDocumentsDir(), fileName)
-                    if (file.exists()) file.delete()
-                }
-            }
+            runCatching { deleteMarkdownFile(storagePrefs.currentConfig(), fileName!!) }
         }
     }
 
     /**
-     * Full bi-directional sync between local Room posts and the active Markdown folder:
-     * - External .md notes that are new or have a newer timestamp are imported/updated into Room.
-     * - Local Room posts missing from the folder or newer than the .md file are written out immediately.
+     * Records that [postId] was deleted in the app BEFORE its row and file are removed, so a
+     * concurrent or later sync pass can neither re-import the note nor write it out again.
+     */
+    suspend fun recordDeletion(postId: String, fileName: String?) {
+        storagePrefs.addTombstone(
+            DeletedPostTombstone(
+                postId = postId,
+                deletedAtEpochMs = System.currentTimeMillis(),
+                fileName = fileName?.takeIf { MarkdownNoteCodec.isSafeNoteFileName(it) }
+            )
+        )
+    }
+
+    /** The user explicitly saved / restored this post again: it is live, not deleted. */
+    suspend fun clearDeletion(postId: String) {
+        storagePrefs.clearTombstone(postId)
+    }
+
+    /**
+     * Full bi-directional sync between local Room posts and the active Markdown folder.
+     * All decisions are made by the pure [MarkdownSyncPlanner]; this method only performs the I/O.
+     *
+     * [loadLocalPosts] is invoked while the sync lock is held so the plan is always computed from
+     * the current database state rather than from a snapshot captured before a delete or edit.
      */
     suspend fun syncBidirectionally(
-        localPosts: List<WishlistPost>,
+        loadLocalPosts: suspend () -> List<WishlistPost>,
         onUpsertFromMarkdown: suspend (WishlistPost) -> Unit,
         onRecordMarkdownFileName: suspend (postId: String, fileName: String) -> Unit
     ): Result<MarkdownSyncReport> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             runCatching {
                 val cfg = storagePrefs.currentConfig()
-                val localById = localPosts.associateBy { it.id }
-                val externalFiles = readAllMarkdownFiles(cfg)
+                val externalNotes = readAllMarkdownFiles(cfg)
+                val tombstones = storagePrefs.currentTombstones()
+                val localPosts = loadLocalPosts()
+                val plan = MarkdownSyncPlanner.plan(
+                    localPosts = localPosts,
+                    externalNotes = externalNotes,
+                    tombstones = tombstones
+                )
 
-                var importedCount = 0
-                var writtenCount = 0
-                val seenPostIds = mutableSetOf<String>()
-
-                // 1. Folder -> Local (import new or newer external .md edits)
-                externalFiles.forEach { ext ->
-                    val parsed = MarkdownNoteCodec.fromMarkdown(
-                        rawMarkdown = ext.content,
-                        fileName = ext.fileName,
-                        fileLastModifiedEpochMs = ext.lastModifiedMs
-                    ) ?: return@forEach
-
-                    seenPostIds.add(parsed.id)
-                    val local = localById[parsed.id]
-                    if (local == null || parsed.updatedAtEpochMs > local.updatedAtEpochMs + 1000L) {
-                        onUpsertFromMarkdown(parsed)
-                        importedCount++
-                    } else if (local.updatedAtEpochMs > parsed.updatedAtEpochMs + 1000L) {
-                        val fileName = MarkdownNoteCodec.buildFileName(local)
-                        val md = MarkdownNoteCodec.toMarkdown(local.copy(markdownFileName = fileName))
-                        writeMarkdownText(cfg, fileName, md)
-                        if (local.markdownFileName != fileName) {
-                            onRecordMarkdownFileName(local.id, fileName)
+                plan.actions.forEach { action ->
+                    when (action) {
+                        is SyncAction.ImportNote -> onUpsertFromMarkdown(action.post)
+                        is SyncAction.WriteNote -> {
+                            val md = MarkdownNoteCodec.toMarkdown(
+                                action.post.copy(markdownFileName = action.fileName)
+                            )
+                            writeMarkdownText(cfg, action.fileName, md)
                         }
-                        writtenCount++
+                        is SyncAction.RecordFileName ->
+                            onRecordMarkdownFileName(action.postId, action.fileName)
+                        is SyncAction.DeleteNoteFile ->
+                            runCatching { deleteMarkdownFile(cfg, action.fileName) }
+                        is SyncAction.ClearTombstone -> storagePrefs.clearTombstone(action.postId)
                     }
                 }
 
-                // 2. Local -> Folder (ensure every local wishlist post has its .md note)
-                localPosts.forEach { local ->
-                    if (local.id !in seenPostIds) {
-                        val fileName = MarkdownNoteCodec.buildFileName(local)
-                        val md = MarkdownNoteCodec.toMarkdown(local.copy(markdownFileName = fileName))
-                        writeMarkdownText(cfg, fileName, md)
-                        if (local.markdownFileName != fileName) {
-                            onRecordMarkdownFileName(local.id, fileName)
-                        }
-                        writtenCount++
-                    }
-                }
-
-                val finalCount = maxOf(externalFiles.size + writtenCount, localPosts.size + importedCount)
                 MarkdownSyncReport(
-                    writtenCount = writtenCount,
-                    importedCount = importedCount,
-                    totalMarkdownFiles = finalCount,
+                    writtenCount = plan.writtenCount,
+                    importedCount = plan.importedCount,
+                    totalMarkdownFiles = maxOf(
+                        plan.readableNoteCount + plan.writtenCount,
+                        localPosts.size + plan.importedCount
+                    ),
                     folderLabel = cfg.activeFolderDisplayName
                 )
             }
@@ -152,47 +150,67 @@ class MarkdownFolderSyncEngine(
         }
     }
 
-    private data class ExternalMarkdownFile(
-        val fileName: String,
-        val content: String,
-        val lastModifiedMs: Long
-    )
-
-    private fun readAllMarkdownFiles(cfg: MarkdownStorageConfig): List<ExternalMarkdownFile> {
+    private fun readAllMarkdownFiles(cfg: MarkdownStorageConfig): List<ExternalNote> {
         return if (cfg.isUsingAlternateFolder) {
             val tree = resolveSafTree(cfg.customTreeUri!!) ?: return emptyList()
             tree.listFiles()
+                .asSequence()
                 .filter { it.isFile && (it.name?.endsWith(".md", ignoreCase = true) == true) }
+                .filter { it.length() <= MarkdownNoteCodec.MAX_NOTE_BYTES }
+                .take(MAX_NOTES_PER_SYNC)
                 .mapNotNull { doc ->
                     val name = doc.name ?: return@mapNotNull null
                     val content = runCatching {
                         context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                            input.bufferedReader(Charsets.UTF_8).readText()
+                            readCappedUtf8(input)
                         }
                     }.getOrNull() ?: return@mapNotNull null
-                    ExternalMarkdownFile(
+                    ExternalNote(
                         fileName = name,
                         content = content,
                         lastModifiedMs = doc.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
                 }
+                .toList()
         } else {
             val dir = getDefaultDocumentsDir()
-            dir.listFiles { file -> file.isFile && file.name.endsWith(".md", ignoreCase = true) }
+            dir.listFiles { file ->
+                file.isFile &&
+                    file.name.endsWith(".md", ignoreCase = true) &&
+                    file.length() <= MarkdownNoteCodec.MAX_NOTE_BYTES
+            }
+                ?.asSequence()
+                ?.take(MAX_NOTES_PER_SYNC)
                 ?.mapNotNull { file ->
-                    val content = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+                    val content = runCatching { file.inputStream().use { readCappedUtf8(it) } }.getOrNull()
                         ?: return@mapNotNull null
-                    ExternalMarkdownFile(
+                    ExternalNote(
                         fileName = file.name,
                         content = content,
                         lastModifiedMs = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
                 }
+                ?.toList()
                 ?: emptyList()
         }
     }
 
+    /** Reads at most [MarkdownNoteCodec.MAX_NOTE_BYTES]; a provider reporting a wrong size cannot exhaust memory. */
+    private fun readCappedUtf8(input: InputStream): String? {
+        val limit = MarkdownNoteCodec.MAX_NOTE_BYTES.toInt()
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (out.size() + read > limit) return null
+            out.write(buffer, 0, read)
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
     private fun writeMarkdownText(cfg: MarkdownStorageConfig, fileName: String, markdown: String) {
+        require(MarkdownNoteCodec.isSafeNoteFileName(fileName)) { "Unsafe Markdown note file name." }
         if (cfg.isUsingAlternateFolder) {
             val tree = resolveSafTree(cfg.customTreeUri!!)
                 ?: error("Selected alternate folder is no longer accessible. Re-select it in Settings.")
@@ -203,10 +221,27 @@ class MarkdownFolderSyncEngine(
                 out.write(markdown.toByteArray(Charsets.UTF_8))
             } ?: error("Unable to write to $fileName.")
         } else {
-            val dir = getDefaultDocumentsDir()
-            val target = File(dir, fileName)
-            target.writeText(markdown, Charsets.UTF_8)
+            resolveLocalNoteFile(fileName).writeText(markdown, Charsets.UTF_8)
         }
+    }
+
+    private fun deleteMarkdownFile(cfg: MarkdownStorageConfig, fileName: String) {
+        if (!MarkdownNoteCodec.isSafeNoteFileName(fileName)) return
+        if (cfg.isUsingAlternateFolder) {
+            val tree = resolveSafTree(cfg.customTreeUri!!) ?: return
+            tree.findFile(fileName)?.delete()
+        } else {
+            val file = resolveLocalNoteFile(fileName)
+            if (file.exists()) file.delete()
+        }
+    }
+
+    /** Resolves [fileName] strictly inside the default notes folder (defence against path traversal). */
+    private fun resolveLocalNoteFile(fileName: String): File {
+        val dir = getDefaultDocumentsDir().canonicalFile
+        val target = File(dir, fileName).canonicalFile
+        check(target.parentFile == dir) { "Markdown note path escapes the notes folder." }
+        return target
     }
 
     private fun resolveSafTree(rawTreeUri: String): DocumentFile? {
@@ -214,5 +249,9 @@ class MarkdownFolderSyncEngine(
             val uri = Uri.parse(rawTreeUri)
             DocumentFile.fromTreeUri(context, uri)?.takeIf { it.exists() && it.canRead() }
         }.getOrNull()
+    }
+
+    private companion object {
+        const val MAX_NOTES_PER_SYNC = 5_000
     }
 }

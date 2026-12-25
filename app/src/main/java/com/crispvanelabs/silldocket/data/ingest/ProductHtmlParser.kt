@@ -1,5 +1,9 @@
 package com.crispvanelabs.silldocket.data.ingest
 
+import com.crispvanelabs.silldocket.data.MAX_MERCHANT_CHARS
+import com.crispvanelabs.silldocket.data.MAX_TITLE_CHARS
+import com.crispvanelabs.silldocket.data.cleanSingleLineText
+import com.crispvanelabs.silldocket.data.optTextOrEmpty
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import org.json.JSONArray
@@ -86,8 +90,9 @@ object ProductHtmlParser {
 
         return ParsedProductMetadata(
             productUrl = cleanFinalUrl,
-            title = resolvedTitle,
-            merchantName = resolvedMerchant,
+            title = cleanSingleLineText(resolvedTitle, MAX_TITLE_CHARS),
+            merchantName = cleanSingleLineText(resolvedMerchant, MAX_MERCHANT_CHARS)
+                .ifBlank { inferredMerchant },
             price = resolvedPrice,
             currencyCode = resolvedCurrency,
             isPartialFallback = missingPrice,
@@ -204,7 +209,7 @@ object ProductHtmlParser {
 
     private fun extractProductFromJsonObject(obj: JSONObject, baseUrl: String): JsonLdProduct? {
         if (isProductType(obj.opt("@type"))) {
-            val title = obj.optString("name").trim().ifEmpty { null }
+            val title = obj.optTextOrEmpty("name").trim().ifEmpty { null }
             val offers = obj.opt("offers")
             val (price, currency, seller) = extractOfferDetails(offers, baseUrl)
             val brand = extractNameField(obj.opt("brand"))
@@ -243,7 +248,7 @@ object ProductHtmlParser {
     private fun extractNameField(node: Any?): String? {
         return when (node) {
             is String -> node.trim().ifEmpty { null }
-            is JSONObject -> node.optString("name").trim().ifEmpty { null }
+            is JSONObject -> node.optTextOrEmpty("name").trim().ifEmpty { null }
             else -> null
         }
     }
@@ -259,7 +264,8 @@ object ProductHtmlParser {
         }
         if (offerObj == null) return Triple(null, null, null)
 
-        val currency = offerObj.optString("priceCurrency").trim().ifEmpty {
+        val currency = offerObj.optTextOrEmpty("priceCurrency").trim().ifEmpty {
+
             inferCurrencyFromHost(baseUrl)
         }
         val rawPrice = offerObj.opt("price")?.toString()?.takeIf { it.isNotBlank() && it != "null" }

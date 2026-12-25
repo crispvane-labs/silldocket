@@ -3,7 +3,6 @@ package com.crispvanelabs.silldocket.ui.theme
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,6 +27,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.selected
@@ -113,7 +115,11 @@ fun resolveButtonTokens(isDark: Boolean, isSelected: Boolean): MonochromeButtonT
     }
 }
 
+/** Disabled state never introduces grey: colours stay fully opaque black / white. */
+fun resolveDisabledButtonTokens(tokens: MonochromeButtonTokens): MonochromeButtonTokens = tokens
+
 fun formatButtonLabel(label: String, isSelected: Boolean): String {
+
     val trimmed = label.trim()
     if (!isSelected) return trimmed
     return if (trimmed.startsWith("✓")) trimmed else "✓ $trimmed"
@@ -160,8 +166,10 @@ fun SillDocketButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = tokens.containerColor,
             contentColor = tokens.contentColor,
-            disabledContainerColor = tokens.containerColor.copy(alpha = 0.5f),
-            disabledContentColor = tokens.contentColor.copy(alpha = 0.7f)
+            // Disabled buttons keep the same pure black / white pair: blending with alpha produced
+            // mid-grey (not monochrome) and dropped label contrast to roughly 2.8:1.
+            disabledContainerColor = resolveDisabledButtonTokens(tokens).containerColor,
+            disabledContentColor = resolveDisabledButtonTokens(tokens).contentColor
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = modifier
@@ -180,6 +188,38 @@ fun SillDocketButton(
 private class OutsideInteractionState {
     var isPointerDown: Boolean = false
     var hasVerticalDragPastSlop: Boolean = false
+    var layoutCoordinates: LayoutCoordinates? = null
+}
+
+/**
+ * Tracks one finger in SCREEN coordinates and reports (once) when it has made a deliberate
+ * vertical swipe.
+ *
+ * Screen space matters: when the keyboard opens, the dialog / content under a finger that is
+ * still resting on a lower text box (for example Tags, during a long-press to paste) is moved
+ * by the system. In the layout's local coordinates that looks exactly like a vertical drag even
+ * though the finger never moved, which used to hide the keyboard again immediately.
+ */
+internal class OutsideSwipeTracker(private val touchSlopPx: Float) {
+    private var startX = 0f
+    private var startY = 0f
+    private var reported = false
+
+    fun onDown(screenX: Float, screenY: Float) {
+        startX = screenX
+        startY = screenY
+        reported = false
+    }
+
+    /** Returns true exactly once per gesture, when the swipe first becomes deliberate. */
+    fun onMove(screenX: Float, screenY: Float): Boolean {
+        if (reported) return false
+        if (isDeliberateVerticalSwipe(screenX - startX, screenY - startY, touchSlopPx)) {
+            reported = true
+            return true
+        }
+        return false
+    }
 }
 
 internal fun isDeliberateVerticalSwipe(
@@ -198,6 +238,14 @@ internal fun shouldDismissKeyboardOnNestedScroll(
     scrollDeltaY: Float
 ): Boolean {
     return isPointerDown && hasVerticalDragPastSlop && isUserInputSource && scrollDeltaY != 0f
+}
+
+internal fun isOutsideTap(
+    deltaX: Float,
+    deltaY: Float,
+    touchSlopPx: Float
+): Boolean {
+    return abs(deltaX) <= touchSlopPx && abs(deltaY) <= touchSlopPx
 }
 
 fun Modifier.dismissKeyboardOnOutsideInteraction(): Modifier = composed {
@@ -226,25 +274,30 @@ fun Modifier.dismissKeyboardOnOutsideInteraction(): Modifier = composed {
 
     this
         .nestedScroll(dismissOnScrollConnection)
+        .onGloballyPositioned { interactionState.layoutCoordinates = it }
         .pointerInput(focusManager, keyboardController, interactionState) {
-            val slop = viewConfiguration.touchSlop
+            val tracker = OutsideSwipeTracker(viewConfiguration.touchSlop)
+            // Local -> screen, so a layout that shifts under a resting finger is not a "swipe".
+            fun toScreen(local: Offset): Offset {
+                val coordinates = interactionState.layoutCoordinates?.takeIf { it.isAttached }
+                return coordinates?.localToScreen(local) ?: local
+            }
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 interactionState.isPointerDown = true
                 interactionState.hasVerticalDragPastSlop = false
-                val startPos = down.position
-                var dismissed = false
+                val startPos = toScreen(down.position)
+                tracker.onDown(startPos.x, startPos.y)
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        val delta = change.position - startPos
-                        if (!dismissed && isDeliberateVerticalSwipe(delta.x, delta.y, slop)) {
+                        val screenPos = toScreen(change.position)
+                        if (tracker.onMove(screenPos.x, screenPos.y)) {
                             interactionState.hasVerticalDragPastSlop = true
                             focusManager.clearFocus()
                             keyboardController?.hide()
-                            dismissed = true
                         }
                     }
                 } finally {
@@ -254,11 +307,25 @@ fun Modifier.dismissKeyboardOnOutsideInteraction(): Modifier = composed {
             }
         }
         .pointerInput(focusManager, keyboardController) {
-            detectTapGestures(
-                onTap = {
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(
+                    requireUnconsumed = true,
+                    pass = PointerEventPass.Final
+                )
+                val startPos = down.position
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                        val delta = change.position - startPos
+                        if (!change.isConsumed && isOutsideTap(delta.x, delta.y, slop)) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }
+                        break
+                    }
                 }
-            )
+            }
         }
 }

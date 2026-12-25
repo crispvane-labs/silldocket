@@ -32,7 +32,7 @@ class ScreenshotOcrExtractor(private val appContext: Context) {
         existingUrl: String? = null,
         extraSharedText: String? = null,
         extraSharedSubject: String? = null
-    ): ParsedProductMetadata = withContext(Dispatchers.Default) {
+    ): ParsedProductMetadata = withContext(Dispatchers.IO) {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
             val orderedLines = extractLinesInMemory(recognizer, imageUri)
@@ -241,10 +241,21 @@ class ScreenshotOcrExtractor(private val appContext: Context) {
             }
     }
 
+    /**
+     * Runs one recognition pass to completion before honouring cancellation, so the caller's
+     * `finally { bitmap.recycle() }` / `recognizer.close()` can never free pixels that an in-flight
+     * ML Kit task is still reading.
+     */
     private suspend fun recognizeTextSuspending(
         recognizer: TextRecognizer,
         image: InputImage
+    ): Text = completeThenCheckCancellation { awaitRecognition(recognizer, image) }
+
+    private suspend fun awaitRecognition(
+        recognizer: TextRecognizer,
+        image: InputImage
     ): Text = suspendCancellableCoroutine { cont ->
+
         recognizer.process(image)
             .addOnSuccessListener { result ->
                 if (cont.isActive) cont.resume(result)

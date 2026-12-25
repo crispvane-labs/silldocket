@@ -15,14 +15,30 @@ android {
         applicationId = "com.crispvanelabs.silldocket"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.7"
+        versionCode = 4
+        versionName = "0.2.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        val releaseStoreFile = providers.environmentVariable("SILLDOCKET_RELEASE_STORE_FILE").orNull
+        val releaseStorePassword = providers.environmentVariable("SILLDOCKET_RELEASE_STORE_PASSWORD").orNull
+        val releaseKeyAlias = providers.environmentVariable("SILLDOCKET_RELEASE_KEY_ALIAS").orNull
+        val releaseKeyPassword = providers.environmentVariable("SILLDOCKET_RELEASE_KEY_PASSWORD").orNull
+        if (listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() }) {
+            create("releaseConfigured") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("releaseConfigured")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -55,8 +71,14 @@ android {
     }
 }
 
+ksp {
+    // Export the Room schema so it is reviewed in version control and checked by MigrationSqlTest.
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 kotlin {
     compilerOptions {
+
         jvmTarget.set(JvmTarget.JVM_17)
     }
 }
@@ -81,5 +103,6 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+    testImplementation(libs.sqlite.jdbc)
     debugImplementation(libs.androidx.ui.tooling)
 }

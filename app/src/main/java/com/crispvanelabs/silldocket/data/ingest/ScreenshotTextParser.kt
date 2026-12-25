@@ -16,7 +16,11 @@ object ScreenshotTextParser {
     private val ratingLineRegex = Regex("""^(?:\d(?:\.\d)?\s*(?:out of 5|stars?)?(?:\s*\([\d,]+\))?|\d{1,3}(?:\.\d+)?%\s*positive.*)$""", RegexOption.IGNORE_CASE)
     private val trailingParentheticalCountRegex = Regex("""^.+?\s*\((\d[\d,]*)\)$""")
     private val pricePattern = Regex(
-        """(?i)(AU\s*\$|A\$|AUD\s*\$?|US\s*\$|USD\s*\$?|NZ\s*\$|NZD\s*\$?|CA\s*\$|CAD\s*\$?|SG\s*\$|S\$|SGD\s*\$?|GBP\s*£?|EUR\s*€?|JPY\s*¥?|£|€|¥|\$)\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"""
+        // The grouped alternative requires at least one ",ddd" group; otherwise an un-grouped
+        // amount such as "$1299.00" would be truncated to its first three digits ("129").
+        """(?i)(AU\s*\$|A\$|AUD\s*\$?|US\s*\$|USD\s*\$?|NZ\s*\$|NZD\s*\$?|CA\s*\$|CAD\s*\$?|SG\s*\$|S\$|SGD\s*\$?|GBP\s*£?|EUR\s*€?|JPY\s*¥?|£|€|¥|\$)\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"""
+
+
     )
 
     private val SECONDARY_PRICE_HINTS = listOf(

@@ -364,7 +364,7 @@ fun WishlistPostComposerDialog(
                         isSelected = true,
                         onClick = {
                             val cleanTitle = title.trim()
-                            val cleanUrl = productUrl.trim()
+                            val cleanUrl = WishlistValidators.sanitizeTrackingParams(productUrl.trim())
                             val cleanMerchant = merchantName.trim()
                             val cleanPrice = priceText.trim()
                             val cleanCurrency = currencyCode.trim().uppercase()
