@@ -6,7 +6,7 @@ SillDocket uses the following open-source libraries:
 - **AndroidX Core KTX, Activity Compose, Lifecycle Runtime, Compose UI / Material 3, Room, DataStore, DocumentFile** — Apache License 2.0
 - **OkHttp (`com.squareup.okhttp3:okhttp:4.12.0`)** — Apache License 2.0
 - **Jsoup (`org.jsoup:jsoup:1.18.3`)** — MIT License
-- **Coil Compose (`io.coil-kt:coil-compose:2.7.0`)** — Apache License 2.0
+- **Google Play Services ML Kit Text Recognition (`com.google.android.gms:play-services-mlkit-text-recognition:19.0.2`)** — Android Software Development Kit License / Google APIs Terms of Service
 - **JUnit 4 (`junit:junit:4.13.2`, test only)** — Eclipse Public License 1.0
 - **JSON in Java (`org.json:json:20240303`, test only)** — Public Domain / JSON License
 

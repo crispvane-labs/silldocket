@@ -14,7 +14,6 @@ data class WishlistPostEntity(
     val title: String,
     val productUrl: String,
     val merchantName: String,
-    val imageUrl: String?,
     val priceMinorUnits: Long?,
     val priceScale: Int?,
     val currencyCode: String?,

@@ -8,7 +8,7 @@
       "type": "application",
       "name": "SillDocket",
       "group": "com.crispvanelabs",
-      "version": "0.2.0",
+      "version": "0.2.7",
       "licenses": [
         { "license": { "id": "MIT" } }
       ]
@@ -24,6 +24,6 @@
     { "type": "library", "group": "androidx.room", "name": "room-runtime", "version": "2.7.1", "licenses": [{ "license": { "id": "Apache-2.0" } }] },
     { "type": "library", "group": "com.squareup.okhttp3", "name": "okhttp", "version": "4.12.0", "licenses": [{ "license": { "id": "Apache-2.0" } }] },
     { "type": "library", "group": "org.jsoup", "name": "jsoup", "version": "1.18.3", "licenses": [{ "license": { "id": "MIT" } }] },
-    { "type": "library", "group": "io.coil-kt", "name": "coil-compose", "version": "2.7.0", "licenses": [{ "license": { "id": "Apache-2.0" } }] }
+    { "type": "library", "group": "com.google.android.gms", "name": "play-services-mlkit-text-recognition", "version": "19.0.2", "licenses": [{ "license": { "name": "Android Software Development Kit License" } }] }
   ]
 }

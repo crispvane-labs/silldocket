@@ -22,7 +22,6 @@ object WishlistBackupCodec {
             obj.put("title", post.title)
             obj.put("productUrl", post.productUrl)
             obj.put("merchantName", post.merchantName)
-            obj.put("imageUrl", post.imageUrl ?: JSONObject.NULL)
             if (post.price != null) {
                 obj.put("priceAmount", post.price.toBigDecimal().toPlainString())
                 obj.put("currencyCode", post.price.currencyCode)
@@ -60,9 +59,6 @@ object WishlistBackupCodec {
                 if (title.isEmpty() || !WishlistValidators.isSafeWebUrl(productUrl)) continue
 
                 val id = obj.optString("id").trim().ifEmpty { UUID.randomUUID().toString() }
-                val rawImage = obj.optString("imageUrl").trim().takeIf {
-                    it.isNotEmpty() && it != "null" && WishlistValidators.isSafeWebUrl(it)
-                }
                 val rawPrice = obj.optString("priceAmount").trim()
                 val rawCurrency = obj.optString("currencyCode").trim()
                 val price = PriceMoney.parse(rawPrice, rawCurrency)
@@ -106,7 +102,6 @@ object WishlistBackupCodec {
                         title = title,
                         productUrl = productUrl,
                         merchantName = merchantName,
-                        imageUrl = rawImage,
                         price = price,
                         tags = WishlistValidators.parseTagsInput(tags.joinToString(",")),
                         targetBuyDate = targetBuyDate,

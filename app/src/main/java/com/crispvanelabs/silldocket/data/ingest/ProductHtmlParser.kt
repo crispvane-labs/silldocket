@@ -13,7 +13,6 @@ data class ParsedProductMetadata(
     val productUrl: String,
     val title: String,
     val merchantName: String,
-    val imageUrl: String?,
     val price: PriceMoney?,
     val currencyCode: String,
     val isPartialFallback: Boolean,
@@ -27,24 +26,24 @@ object ProductHtmlParser {
         finalUrl: String,
         fallbackTitle: String? = null
     ): ParsedProductMetadata {
-        val doc = Jsoup.parse(html, finalUrl)
-        val inferredCurrency = inferCurrencyFromHost(finalUrl)
-        val inferredMerchant = WishlistValidators.inferMerchantFromUrl(finalUrl).ifBlank { "Online Store" }
+        val cleanFinalUrl = WishlistValidators.sanitizeTrackingParams(finalUrl)
+        val doc = Jsoup.parse(html, cleanFinalUrl)
+        val inferredCurrency = inferCurrencyFromHost(cleanFinalUrl)
+        val inferredMerchant = WishlistValidators.inferMerchantFromUrl(cleanFinalUrl).ifBlank { "Online Store" }
 
         if (looksLikeBotChallenge(doc, html)) {
             return ParsedProductMetadata(
-                productUrl = finalUrl,
+                productUrl = cleanFinalUrl,
                 title = fallbackTitle.orEmpty(),
                 merchantName = inferredMerchant,
-                imageUrl = null,
                 price = null,
                 currencyCode = inferredCurrency,
                 isPartialFallback = true,
-                noticeMessage = "The merchant page requested human verification or limited automated previews. Review and complete any missing fields below."
+                noticeMessage = "This merchant page requested human verification or blocks automated previews. Tap Open Link in Browser below to copy any missing details, or fill them in manually."
             )
         }
 
-        val jsonLd = extractJsonLdProduct(doc, finalUrl)
+        val jsonLd = extractJsonLdProduct(doc, cleanFinalUrl)
 
         val ogTitle = metaContent(doc, "meta[property=og:title]", "meta[name=twitter:title]")
         val docTitle = doc.title().trim().ifEmpty { null }
@@ -56,11 +55,6 @@ object ProductHtmlParser {
         val resolvedMerchant = listOfNotNull(ogSiteName, jsonLd?.merchant, inferredMerchant)
             .firstOrNull { it.isNotBlank() }
             .orEmpty()
-
-        val ogImage = metaContent(doc, "meta[property=og:image]", "meta[property=og:image:secure_url]", "meta[name=twitter:image]")
-        val resolvedImage = listOfNotNull(jsonLd?.imageUrl, ogImage)
-            .mapNotNull { resolveSafeAbsoluteUrl(it, finalUrl) }
-            .firstOrNull()
 
         val metaPriceAmount = metaContent(
             doc,
@@ -83,21 +77,20 @@ object ProductHtmlParser {
         val resolvedPrice = jsonLd?.price
             ?: PriceMoney.parse(metaPriceAmount, resolvedCurrency)
 
-        val missingPriceOrImage = resolvedPrice == null || resolvedImage == null
-        val notice = if (missingPriceOrImage) {
-            "Some product details (such as live price or image) were not exposed in static page metadata. You can confirm or edit them below."
+        val missingPrice = resolvedPrice == null
+        val notice = if (missingPrice) {
+            "Some product details (such as live price) were not exposed in static page metadata. You can confirm or edit them below."
         } else {
             null
         }
 
         return ParsedProductMetadata(
-            productUrl = finalUrl,
+            productUrl = cleanFinalUrl,
             title = resolvedTitle,
             merchantName = resolvedMerchant,
-            imageUrl = resolvedImage,
             price = resolvedPrice,
             currencyCode = resolvedCurrency,
-            isPartialFallback = missingPriceOrImage,
+            isPartialFallback = missingPrice,
             noticeMessage = notice
         )
     }
@@ -107,13 +100,13 @@ object ProductHtmlParser {
         fallbackTitle: String?,
         reason: String
     ): ParsedProductMetadata {
-        val inferredCurrency = inferCurrencyFromHost(url)
-        val inferredMerchant = WishlistValidators.inferMerchantFromUrl(url).ifBlank { "Online Store" }
+        val cleanUrl = WishlistValidators.sanitizeTrackingParams(url)
+        val inferredCurrency = inferCurrencyFromHost(cleanUrl)
+        val inferredMerchant = WishlistValidators.inferMerchantFromUrl(cleanUrl).ifBlank { "Online Store" }
         return ParsedProductMetadata(
-            productUrl = url,
+            productUrl = cleanUrl,
             title = fallbackTitle.orEmpty(),
             merchantName = inferredMerchant,
-            imageUrl = null,
             price = null,
             currencyCode = inferredCurrency,
             isPartialFallback = true,
@@ -143,13 +136,25 @@ object ProductHtmlParser {
 
     private fun looksLikeBotChallenge(doc: Document, rawHtml: String): Boolean {
         val title = doc.title().lowercase(Locale.ROOT)
-        if (title.contains("robot check") || title.contains("captcha") || title.contains("just a moment")) {
+        if (title.contains("robot check") ||
+            title.contains("captcha") ||
+            title.contains("just a moment") ||
+            title.contains("error page | ebay") ||
+            title.contains("pardon our interruption") ||
+            title.contains("access denied") ||
+            title.contains("attention required") ||
+            title.contains("verify you are human")
+        ) {
             return true
         }
         val lowerSample = rawHtml.take(8000).lowercase(Locale.ROOT)
         return lowerSample.contains("api-services-support@amazon.com") ||
             lowerSample.contains("cf-challenge") ||
-            lowerSample.contains("g-recaptcha")
+            lowerSample.contains("g-recaptcha") ||
+            lowerSample.contains("px-captcha") ||
+            lowerSample.contains("perimeterx") ||
+            lowerSample.contains("datadome") ||
+            lowerSample.contains("akamaighost")
     }
 
     private fun metaContent(doc: Document, vararg selectors: String): String? {
@@ -160,21 +165,9 @@ object ProductHtmlParser {
         return null
     }
 
-    private fun resolveSafeAbsoluteUrl(candidate: String, baseUrl: String): String? {
-        val trimmed = candidate.trim()
-        if (trimmed.isEmpty()) return null
-        val resolved = try {
-            URI(baseUrl).resolve(trimmed).toString()
-        } catch (_: Exception) {
-            trimmed
-        }
-        return if (WishlistValidators.isSafeWebUrl(resolved)) resolved else null
-    }
-
     private data class JsonLdProduct(
         val title: String?,
         val merchant: String?,
-        val imageUrl: String?,
         val price: PriceMoney?,
         val currencyCode: String?
     )
@@ -212,14 +205,12 @@ object ProductHtmlParser {
     private fun extractProductFromJsonObject(obj: JSONObject, baseUrl: String): JsonLdProduct? {
         if (isProductType(obj.opt("@type"))) {
             val title = obj.optString("name").trim().ifEmpty { null }
-            val imageUrl = extractImageUrl(obj.opt("image"), baseUrl)
             val offers = obj.opt("offers")
             val (price, currency, seller) = extractOfferDetails(offers, baseUrl)
             val brand = extractNameField(obj.opt("brand"))
             return JsonLdProduct(
                 title = title,
                 merchant = seller ?: brand,
-                imageUrl = imageUrl,
                 price = price,
                 currencyCode = currency
             )
@@ -246,21 +237,6 @@ object ProductHtmlParser {
                 false
             }
             else -> false
-        }
-    }
-
-    private fun extractImageUrl(imageNode: Any?, baseUrl: String): String? {
-        return when (imageNode) {
-            is String -> resolveSafeAbsoluteUrl(imageNode, baseUrl)
-            is JSONObject -> resolveSafeAbsoluteUrl(imageNode.optString("url"), baseUrl)
-            is JSONArray -> {
-                for (i in 0 until imageNode.length()) {
-                    val candidate = extractImageUrl(imageNode.opt(i), baseUrl)
-                    if (candidate != null) return candidate
-                }
-                null
-            }
-            else -> null
         }
     }
 

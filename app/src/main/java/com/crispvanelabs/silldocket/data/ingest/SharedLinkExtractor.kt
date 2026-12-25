@@ -1,10 +1,17 @@
 package com.crispvanelabs.silldocket.data.ingest
 
+import android.net.Uri
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 
 data class ExtractedSharePayload(
     val url: String,
     val fallbackTitle: String?
+)
+
+data class ExtractedShareImagePayload(
+    val imageUri: Uri,
+    val extraText: String? = null,
+    val extraSubject: String? = null
 )
 
 object SharedLinkExtractor {

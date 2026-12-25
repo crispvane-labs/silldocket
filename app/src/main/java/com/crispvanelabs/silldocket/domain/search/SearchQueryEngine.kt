@@ -258,7 +258,6 @@ object SearchQueryEngine {
                 "notes", "usernotes" -> post.userNotes.isNotBlank()
                 "date", "targetdate" -> post.targetBuyDate != null
                 "price" -> post.price != null
-                "image" -> !post.imageUrl.isNullOrBlank()
                 else -> false
             }
             "before" -> {

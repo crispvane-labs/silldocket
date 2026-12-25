@@ -22,7 +22,6 @@ object MarkdownNoteCodec {
     const val HEADER_TITLE = "Product Title"
     const val HEADER_LINK = "Product Link"
     const val HEADER_MERCHANT = "Merchant Store Name"
-    const val HEADER_IMAGE_URL = "Product Image URL"
     const val HEADER_PRICE = "Price"
     const val HEADER_CURRENCY = "Currency Code"
     const val HEADER_TAGS = "Tags"
@@ -60,7 +59,6 @@ object MarkdownNoteCodec {
         appendSection(sb, HEADER_TITLE, post.title.trim())
         appendSection(sb, HEADER_LINK, post.productUrl.trim())
         appendSection(sb, HEADER_MERCHANT, post.merchantName.trim())
-        appendSection(sb, HEADER_IMAGE_URL, post.imageUrl?.trim().orEmpty())
         appendSection(sb, HEADER_PRICE, post.price?.toBigDecimal()?.toPlainString().orEmpty())
         appendSection(sb, HEADER_CURRENCY, post.price?.currencyCode.orEmpty())
         appendSection(sb, HEADER_TAGS, post.tags.joinToString(", "))
@@ -120,9 +118,6 @@ object MarkdownNoteCodec {
             ?.takeIf { it.isNotEmpty() }
             ?: WishlistValidators.inferMerchantFromUrl(productUrl).ifBlank { "Online Store" }
 
-        val rawImage = (sections[HEADER_IMAGE_URL.lowercase(Locale.ROOT)] ?: frontmatter["image_url"])?.trim()
-        val imageUrl = rawImage?.takeIf { WishlistValidators.isSafeWebUrl(it) }
-
         val rawPrice = (sections[HEADER_PRICE.lowercase(Locale.ROOT)] ?: frontmatter["price"])?.trim()
         val rawCurrency = (sections[HEADER_CURRENCY.lowercase(Locale.ROOT)] ?: frontmatter["currency"])?.trim()
         val price = PriceMoney.parse(rawPrice, rawCurrency)
@@ -154,7 +149,6 @@ object MarkdownNoteCodec {
             title = title,
             productUrl = productUrl,
             merchantName = merchantName,
-            imageUrl = imageUrl,
             price = price,
             tags = tags,
             targetBuyDate = targetBuyDate,

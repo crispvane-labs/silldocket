@@ -1,5 +1,10 @@
 package com.crispvanelabs.silldocket.ui.composer
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,7 +12,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -23,25 +27,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.crispvanelabs.silldocket.data.ingest.ParsedProductMetadata
-import com.crispvanelabs.silldocket.data.media.SillDocketImageLoader
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import com.crispvanelabs.silldocket.ui.theme.SillDocketButton
 import com.crispvanelabs.silldocket.ui.theme.dismissKeyboardOnOutsideInteraction
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 data class WishlistPostDraft(
@@ -50,7 +51,6 @@ data class WishlistPostDraft(
     val title: String,
     val productUrl: String,
     val merchantName: String,
-    val imageUrl: String?,
     val price: PriceMoney?,
     val tags: List<String>,
     val targetBuyDate: LocalDate?,
@@ -62,15 +62,16 @@ data class WishlistPostDraft(
 fun WishlistPostComposerDialog(
     initialPost: WishlistPost?,
     prefilledMetadata: ParsedProductMetadata? = null,
+    onExtractScreenshotMetadata: (suspend (imageUri: Uri, existingUrl: String?, extraText: String?, extraSubject: String?) -> ParsedProductMetadata)? = null,
     onDismiss: () -> Unit,
     onSave: (WishlistPostDraft) -> Unit
 ) {
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
     val context = LocalContext.current
-    val imageLoader = remember(context) { SillDocketImageLoader.get(context) }
+    val scope = rememberCoroutineScope()
 
-    val seedKey = initialPost?.id ?: prefilledMetadata?.productUrl
+    val seedKey = initialPost?.id ?: prefilledMetadata?.let { "${it.productUrl}|${it.title}|${it.noticeMessage}" }
     var title by remember(seedKey) {
         mutableStateOf(initialPost?.title ?: prefilledMetadata?.title.orEmpty())
     }
@@ -79,9 +80,6 @@ fun WishlistPostComposerDialog(
     }
     var merchantName by remember(seedKey) {
         mutableStateOf(initialPost?.merchantName ?: prefilledMetadata?.merchantName.orEmpty())
-    }
-    var imageUrl by remember(seedKey) {
-        mutableStateOf(initialPost?.imageUrl ?: prefilledMetadata?.imageUrl.orEmpty())
     }
     var priceText by remember(seedKey) {
         mutableStateOf(
@@ -104,7 +102,43 @@ fun WishlistPostComposerDialog(
         mutableStateOf(WishlistValidators.formatTargetBuyDate(initialPost?.targetBuyDate))
     }
     var isPinned by remember(seedKey) { mutableStateOf(initialPost?.isPinned ?: false) }
+    var activeNotice by remember(seedKey) { mutableStateOf(prefilledMetadata?.noticeMessage) }
+    var isScanningScreenshot by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val screenshotPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { selectedUri ->
+        val extractor = onExtractScreenshotMetadata ?: return@rememberLauncherForActivityResult
+        if (selectedUri != null) {
+            scope.launch {
+                isScanningScreenshot = true
+                errorMessage = null
+                try {
+                    val ocrMeta = extractor(
+                        selectedUri,
+                        productUrl.trim().ifBlank { null },
+                        null,
+                        null
+                    )
+                    if (ocrMeta.title.isNotBlank()) title = ocrMeta.title
+                    if (productUrl.isBlank() && ocrMeta.productUrl.isNotBlank()) {
+                        productUrl = ocrMeta.productUrl
+                    }
+                    if (merchantName.isBlank() && ocrMeta.merchantName.isNotBlank()) {
+                        merchantName = ocrMeta.merchantName
+                    }
+                    ocrMeta.price?.let { parsedPrice ->
+                        priceText = parsedPrice.toBigDecimal().toPlainString()
+                        currencyCode = parsedPrice.currencyCode
+                    }
+                    activeNotice = ocrMeta.noticeMessage
+                } finally {
+                    isScanningScreenshot = false
+                }
+            }
+        }
+    }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = fgColor,
@@ -144,7 +178,7 @@ fun WishlistPostComposerDialog(
                     color = fgColor
                 )
 
-                prefilledMetadata?.noticeMessage?.let { notice ->
+                activeNotice?.let { notice ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp),
@@ -161,6 +195,20 @@ fun WishlistPostComposerDialog(
                     }
                 }
 
+                if (onExtractScreenshotMetadata != null) {
+                    SillDocketButton(
+                        label = if (isScanningScreenshot) "Reading Screenshot (RAM Only)..." else "Fill from Screenshot (RAM OCR)",
+                        isSelected = isScanningScreenshot,
+                        enabled = !isScanningScreenshot,
+                        onClick = {
+                            screenshotPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 errorMessage?.let { msg ->
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -174,29 +222,6 @@ fun WishlistPostComposerDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = fgColor
-                        )
-                    }
-                }
-
-                if (WishlistValidators.isSafeWebUrl(imageUrl)) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = bgColor,
-                        border = BorderStroke(1.5.dp, fgColor)
-                    ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(imageUrl.trim())
-                                .crossfade(false)
-                                .build(),
-                            imageLoader = imageLoader,
-                            contentDescription = "Product preview image",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                                .clip(RoundedCornerShape(10.dp))
                         )
                     }
                 }
@@ -229,6 +254,20 @@ fun WishlistPostComposerDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                if (WishlistValidators.isSafeWebUrl(productUrl)) {
+                    SillDocketButton(
+                        label = "Open Link in Browser",
+                        onClick = {
+                            val cleanLink = productUrl.trim()
+                            if (WishlistValidators.isSafeWebUrl(cleanLink)) {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanLink))
+                                runCatching { context.startActivity(intent) }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 OutlinedTextField(
                     value = merchantName,
                     onValueChange = {
@@ -237,19 +276,6 @@ fun WishlistPostComposerDialog(
                     },
                     label = { Text("Merchant Store Name *") },
                     singleLine = true,
-                    colors = textFieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = imageUrl,
-                    onValueChange = {
-                        imageUrl = it
-                        errorMessage = null
-                    },
-                    label = { Text("Product Image URL (optional)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     colors = textFieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -340,7 +366,6 @@ fun WishlistPostComposerDialog(
                             val cleanTitle = title.trim()
                             val cleanUrl = productUrl.trim()
                             val cleanMerchant = merchantName.trim()
-                            val cleanImageUrl = imageUrl.trim()
                             val cleanPrice = priceText.trim()
                             val cleanCurrency = currencyCode.trim().uppercase()
                             val cleanDate = targetDateText.trim()
@@ -354,9 +379,6 @@ fun WishlistPostComposerDialog(
                                 }
                                 cleanMerchant.isEmpty() -> {
                                     errorMessage = "Please enter the merchant store name."
-                                }
-                                cleanImageUrl.isNotEmpty() && !WishlistValidators.isSafeWebUrl(cleanImageUrl) -> {
-                                    errorMessage = "Product image URL must be a valid public http:// or https:// URL."
                                 }
                                 cleanPrice.isNotEmpty() && PriceMoney.parse(cleanPrice, cleanCurrency) == null -> {
                                     errorMessage = "Price must be a valid non-negative number (e.g. 149.95)."
@@ -375,7 +397,6 @@ fun WishlistPostComposerDialog(
                                             title = cleanTitle,
                                             productUrl = cleanUrl,
                                             merchantName = cleanMerchant,
-                                            imageUrl = cleanImageUrl.ifEmpty { null },
                                             price = PriceMoney.parse(cleanPrice, cleanCurrency),
                                             tags = WishlistValidators.parseTagsInput(tagsText),
                                             targetBuyDate = WishlistValidators.parseTargetBuyDate(cleanDate),

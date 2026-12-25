@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.crispvanelabs.silldocket.data.prefs.ThemeMode
+import kotlin.math.abs
 
 val PureBlack = Color(0xFF000000)
 val PureWhite = Color(0xFFFFFFFF)
@@ -176,14 +177,45 @@ fun SillDocketButton(
     }
 }
 
+private class OutsideInteractionState {
+    var isPointerDown: Boolean = false
+    var hasVerticalDragPastSlop: Boolean = false
+}
+
+internal fun isDeliberateVerticalSwipe(
+    deltaX: Float,
+    deltaY: Float,
+    touchSlopPx: Float
+): Boolean {
+    val verticalThreshold = touchSlopPx * 1.5f
+    return abs(deltaY) > verticalThreshold && abs(deltaY) > abs(deltaX)
+}
+
+internal fun shouldDismissKeyboardOnNestedScroll(
+    isPointerDown: Boolean,
+    hasVerticalDragPastSlop: Boolean,
+    isUserInputSource: Boolean,
+    scrollDeltaY: Float
+): Boolean {
+    return isPointerDown && hasVerticalDragPastSlop && isUserInputSource && scrollDeltaY != 0f
+}
+
 fun Modifier.dismissKeyboardOnOutsideInteraction(): Modifier = composed {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val interactionState = remember { OutsideInteractionState() }
 
-    val dismissOnScrollConnection = remember(focusManager, keyboardController) {
+    val dismissOnScrollConnection = remember(focusManager, keyboardController, interactionState) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available != Offset.Zero) {
+                // Ignore programmatic BringIntoView / IME-resize auto-scrolls when no finger is dragging
+                if (shouldDismissKeyboardOnNestedScroll(
+                        isPointerDown = interactionState.isPointerDown,
+                        hasVerticalDragPastSlop = interactionState.hasVerticalDragPastSlop,
+                        isUserInputSource = source == NestedScrollSource.UserInput,
+                        scrollDeltaY = available.y
+                    )
+                ) {
                     focusManager.clearFocus()
                     keyboardController?.hide()
                 }
@@ -194,6 +226,33 @@ fun Modifier.dismissKeyboardOnOutsideInteraction(): Modifier = composed {
 
     this
         .nestedScroll(dismissOnScrollConnection)
+        .pointerInput(focusManager, keyboardController, interactionState) {
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                interactionState.isPointerDown = true
+                interactionState.hasVerticalDragPastSlop = false
+                val startPos = down.position
+                var dismissed = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val delta = change.position - startPos
+                        if (!dismissed && isDeliberateVerticalSwipe(delta.x, delta.y, slop)) {
+                            interactionState.hasVerticalDragPastSlop = true
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            dismissed = true
+                        }
+                    }
+                } finally {
+                    interactionState.isPointerDown = false
+                    interactionState.hasVerticalDragPastSlop = false
+                }
+            }
+        }
         .pointerInput(focusManager, keyboardController) {
             detectTapGestures(
                 onTap = {
@@ -201,23 +260,5 @@ fun Modifier.dismissKeyboardOnOutsideInteraction(): Modifier = composed {
                     keyboardController?.hide()
                 }
             )
-        }
-        .pointerInput(focusManager, keyboardController) {
-            val slop = viewConfiguration.touchSlop
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                val startPos = down.position
-                var dismissed = false
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    if (!dismissed && !change.isConsumed && (change.position - startPos).getDistance() > slop) {
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                        dismissed = true
-                    }
-                }
-            }
         }
 }

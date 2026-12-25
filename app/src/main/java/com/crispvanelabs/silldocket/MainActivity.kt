@@ -1,6 +1,8 @@
 package com.crispvanelabs.silldocket
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.ComponentActivity
@@ -30,8 +32,10 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.crispvanelabs.silldocket.data.db.SillDocketDatabase
+import com.crispvanelabs.silldocket.data.ingest.ExtractedShareImagePayload
 import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
 import com.crispvanelabs.silldocket.data.ingest.ProductLinkFetcher
+import com.crispvanelabs.silldocket.data.ingest.ScreenshotOcrExtractor
 import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
 import com.crispvanelabs.silldocket.data.markdown.MarkdownFolderSyncEngine
 import com.crispvanelabs.silldocket.data.prefs.MarkdownStorageConfig
@@ -64,6 +68,7 @@ private enum class AppDestination {
 
 class MainActivity : ComponentActivity() {
     private var incomingSharePayload by mutableStateOf<ExtractedSharePayload?>(null)
+    private var incomingShareImagePayload by mutableStateOf<ExtractedShareImagePayload?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,6 +87,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val linkFetcher = remember { ProductLinkFetcher() }
+            val screenshotOcrExtractor = remember { ScreenshotOcrExtractor(applicationContext) }
 
             val themeMode by prefsRepo.themeMode.collectAsState(initial = ThemeMode.AUTO)
             val shortcuts by shortcutRepo.shortcuts.collectAsState(initial = ShortcutAction.defaultMap())
@@ -300,14 +306,24 @@ class MainActivity : ComponentActivity() {
                             WishlistFeedScreen(
                                 posts = posts,
                                 pendingSharePayload = incomingSharePayload,
+                                pendingShareImagePayload = incomingShareImagePayload,
                                 externalNewPostTrigger = newPostShortcutTrigger,
                                 externalTagFilter = externalTagFilter,
                                 externalMerchantFilter = externalMerchantFilter,
                                 onConsumeExternalTagFilter = { externalTagFilter = null },
                                 onConsumeExternalMerchantFilter = { externalMerchantFilter = null },
                                 onConsumeSharePayload = { incomingSharePayload = null },
+                                onConsumeShareImagePayload = { incomingShareImagePayload = null },
                                 onFetchLinkMetadata = { url, fallbackTitle ->
                                     linkFetcher.fetchMetadata(url, fallbackTitle)
+                                },
+                                onExtractScreenshotMetadata = { imageUri, existingUrl, extraText, extraSubject ->
+                                    screenshotOcrExtractor.extractFromImageUri(
+                                        imageUri = imageUri,
+                                        existingUrl = existingUrl,
+                                        extraSharedText = extraText,
+                                        extraSharedSubject = extraSubject
+                                    )
                                 },
                                 onOpenTags = { destination = AppDestination.TAGS },
                                 onOpenMerchants = { destination = AppDestination.MERCHANTS },
@@ -321,7 +337,6 @@ class MainActivity : ComponentActivity() {
                                             title = draft.title,
                                             productUrl = draft.productUrl,
                                             merchantName = draft.merchantName,
-                                            imageUrl = draft.imageUrl,
                                             price = draft.price,
                                             tags = draft.tags,
                                             targetBuyDate = draft.targetBuyDate,
@@ -358,11 +373,32 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun captureIncomingIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-            val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
-            SharedLinkExtractor.extract(sharedText, sharedSubject)?.let { payload ->
-                incomingSharePayload = payload
+        if (intent?.action != Intent.ACTION_SEND) return
+        val mimeType = intent.type.orEmpty()
+        when {
+            mimeType == "text/plain" -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                SharedLinkExtractor.extract(sharedText, sharedSubject)?.let { payload ->
+                    incomingSharePayload = payload
+                }
+            }
+            mimeType.startsWith("image/") -> {
+                val extraStreamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                val clipUri: Uri? = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                val imageUri: Uri? = extraStreamUri ?: clipUri ?: intent.data
+                if (imageUri != null) {
+                    incomingShareImagePayload = ExtractedShareImagePayload(
+                        imageUri = imageUri,
+                        extraText = intent.getStringExtra(Intent.EXTRA_TEXT),
+                        extraSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                    )
+                }
             }
         }
     }

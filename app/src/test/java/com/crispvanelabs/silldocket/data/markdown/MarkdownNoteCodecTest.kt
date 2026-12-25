@@ -3,6 +3,7 @@ package com.crispvanelabs.silldocket.data.markdown
 import com.crispvanelabs.silldocket.domain.model.PriceMoney
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,7 +19,6 @@ class MarkdownNoteCodecTest {
             title = "Simple Item",
             productUrl = "https://www.example.com.au/item",
             merchantName = "Example",
-            imageUrl = null,
             price = null,
             tags = emptyList(),
             targetBuyDate = null,
@@ -32,7 +32,7 @@ class MarkdownNoteCodecTest {
         assertTrue(md.contains("## Product Title\nSimple Item"))
         assertTrue(md.contains("## Product Link\nhttps://www.example.com.au/item"))
         assertTrue(md.contains("## Merchant Store Name\nExample"))
-        assertTrue(md.contains("## Product Image URL\n"))
+        assertFalse(md.contains("## Product Image URL"))
         assertTrue(md.contains("## Price\n"))
         assertTrue(md.contains("## Currency Code\n"))
         assertTrue(md.contains("## Tags\n"))
@@ -48,7 +48,6 @@ class MarkdownNoteCodecTest {
             title = "Redragon M910-KS Wireless Gaming Mouse",
             productUrl = "https://www.amazon.com.au/dp/B09HL67GPW",
             merchantName = "Amazon",
-            imageUrl = "https://m.media-amazon.com/images/I/example.jpg",
             price = PriceMoney.parse("49.95", "AUD"),
             tags = listOf("gaming", "mouse"),
             targetBuyDate = LocalDate.of(2027, 3, 15),
@@ -67,7 +66,6 @@ class MarkdownNoteCodecTest {
         assertEquals(original.title, parsed.title)
         assertEquals(original.productUrl, parsed.productUrl)
         assertEquals(original.merchantName, parsed.merchantName)
-        assertEquals(original.imageUrl, parsed.imageUrl)
         assertEquals("AUD 49.95", parsed.price?.formatDisplay())
         assertEquals(listOf("gaming", "mouse"), parsed.tags)
         assertEquals(LocalDate.of(2027, 3, 15), parsed.targetBuyDate)
@@ -86,5 +84,43 @@ class MarkdownNoteCodecTest {
             javascript:alert(1)
         """.trimIndent()
         assertNull(MarkdownNoteCodec.fromMarkdown(unsafeUrlMd, "unsafe.md"))
+    }
+
+    @Test
+    fun importsLegacyMarkdownNotesContainingProductImageUrlGracefully() {
+        val legacyMd = """
+            ---
+            id: "legacy-1"
+            created_at: 1766610000000
+            updated_at: 1766610500000
+            ---
+
+            ## Product Title
+            Legacy Mouse
+
+            ## Product Link
+            https://www.amazon.com.au/dp/B09HL67GPW
+
+            ## Merchant Store Name
+            Amazon
+
+            ## Product Image URL
+            https://m.media-amazon.com/images/I/example.jpg
+
+            ## Price
+            49.95
+
+            ## Currency Code
+            AUD
+
+            ## User's Notes
+            Still imports cleanly.
+        """.trimIndent()
+
+        val parsed = MarkdownNoteCodec.fromMarkdown(legacyMd, "legacy.md", 1766610500000L)
+        assertNotNull(parsed)
+        assertEquals("Legacy Mouse", parsed!!.title)
+        assertEquals("AUD 49.95", parsed.price?.formatDisplay())
+        assertEquals("Still imports cleanly.", parsed.userNotes)
     }
 }

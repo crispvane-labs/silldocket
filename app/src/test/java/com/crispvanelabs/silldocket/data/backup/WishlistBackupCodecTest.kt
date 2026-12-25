@@ -17,7 +17,6 @@ class WishlistBackupCodecTest {
                 title = "Wireless Ergonomic Mouse",
                 productUrl = "https://www.example.com.au/mouse",
                 merchantName = "OfficeTech",
-                imageUrl = "https://cdn.example.com.au/mouse.jpg",
                 price = PriceMoney.parse("129.95", "AUD"),
                 tags = listOf("desk", "ergonomic"),
                 targetBuyDate = LocalDate.of(2027, 5, 10),

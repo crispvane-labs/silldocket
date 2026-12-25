@@ -2,6 +2,9 @@ package com.crispvanelabs.silldocket.ui.feed
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,13 +38,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -49,12 +51,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import com.crispvanelabs.silldocket.data.ingest.ExtractedShareImagePayload
 import com.crispvanelabs.silldocket.data.ingest.ExtractedSharePayload
 import com.crispvanelabs.silldocket.data.ingest.ParsedProductMetadata
 import com.crispvanelabs.silldocket.data.ingest.SharedLinkExtractor
-import com.crispvanelabs.silldocket.data.media.SillDocketImageLoader
 import com.crispvanelabs.silldocket.domain.model.WishlistPost
 import com.crispvanelabs.silldocket.domain.model.WishlistValidators
 import com.crispvanelabs.silldocket.domain.search.FilterState
@@ -63,6 +63,7 @@ import com.crispvanelabs.silldocket.domain.search.SortOption
 import com.crispvanelabs.silldocket.ui.composer.WishlistPostComposerDialog
 import com.crispvanelabs.silldocket.ui.composer.WishlistPostDraft
 import com.crispvanelabs.silldocket.ui.theme.SillDocketButton
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -71,13 +72,16 @@ import java.util.Locale
 fun WishlistFeedScreen(
     posts: List<WishlistPost>,
     pendingSharePayload: ExtractedSharePayload?,
+    pendingShareImagePayload: ExtractedShareImagePayload? = null,
     externalNewPostTrigger: Int = 0,
     externalTagFilter: String? = null,
     externalMerchantFilter: String? = null,
     onConsumeExternalTagFilter: () -> Unit = {},
     onConsumeExternalMerchantFilter: () -> Unit = {},
     onConsumeSharePayload: () -> Unit,
+    onConsumeShareImagePayload: () -> Unit = {},
     onFetchLinkMetadata: suspend (url: String, fallbackTitle: String?) -> ParsedProductMetadata,
+    onExtractScreenshotMetadata: suspend (imageUri: Uri, existingUrl: String?, extraText: String?, extraSubject: String?) -> ParsedProductMetadata,
     onOpenTags: () -> Unit,
     onOpenMerchants: () -> Unit,
     onOpenHelp: () -> Unit,
@@ -97,6 +101,9 @@ fun WishlistFeedScreen(
     var pasteUrlInput by remember { mutableStateOf("") }
     var pasteError by remember { mutableStateOf<String?>(null) }
     var isFetchingLink by remember { mutableStateOf(false) }
+    var isScanningScreenshot by remember { mutableStateOf(false) }
+    var activeFetchJob by remember { mutableStateOf<Job?>(null) }
+    var fetchSequence by remember { mutableIntStateOf(0) }
 
     var searchInput by remember { mutableStateOf("") }
     var activeSearchQuery by remember { mutableStateOf("") }
@@ -145,15 +152,63 @@ fun WishlistFeedScreen(
     }
 
     fun triggerLinkIngest(url: String, fallbackTitle: String?) {
-        scope.launch {
-            isFetchingLink = true
-            pasteError = null
-            val metadata = onFetchLinkMetadata(url, fallbackTitle)
-            isFetchingLink = false
-            editingPost = null
-            prefilledMetadata = metadata
-            composerOpen = true
-            pasteUrlInput = ""
+        activeFetchJob?.cancel()
+        val requestId = ++fetchSequence
+        isFetchingLink = true
+        isScanningScreenshot = false
+        pasteError = null
+        activeFetchJob = scope.launch {
+            try {
+                val metadata = onFetchLinkMetadata(url, fallbackTitle)
+                if (fetchSequence == requestId) {
+                    editingPost = null
+                    prefilledMetadata = metadata
+                    composerOpen = true
+                }
+            } finally {
+                if (fetchSequence == requestId) {
+                    isFetchingLink = false
+                }
+            }
+        }
+    }
+
+    fun triggerScreenshotIngest(
+        imageUri: Uri,
+        existingUrl: String? = null,
+        extraText: String? = null,
+        extraSubject: String? = null
+    ) {
+        activeFetchJob?.cancel()
+        val requestId = ++fetchSequence
+        isFetchingLink = false
+        isScanningScreenshot = true
+        pasteError = null
+        activeFetchJob = scope.launch {
+            try {
+                val metadata = onExtractScreenshotMetadata(imageUri, existingUrl, extraText, extraSubject)
+                if (fetchSequence == requestId) {
+                    editingPost = null
+                    prefilledMetadata = metadata
+                    composerOpen = true
+                }
+            } finally {
+                if (fetchSequence == requestId) {
+                    isScanningScreenshot = false
+                }
+            }
+        }
+    }
+
+    val screenshotPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { selectedUri ->
+        if (selectedUri != null) {
+            val extractedExistingUrl = SharedLinkExtractor.extract(pasteUrlInput)?.url
+            triggerScreenshotIngest(
+                imageUri = selectedUri,
+                existingUrl = extractedExistingUrl
+            )
         }
     }
 
@@ -161,6 +216,17 @@ fun WishlistFeedScreen(
         if (pendingSharePayload != null) {
             onConsumeSharePayload()
             triggerLinkIngest(pendingSharePayload.url, pendingSharePayload.fallbackTitle)
+        }
+    }
+
+    LaunchedEffect(pendingShareImagePayload) {
+        if (pendingShareImagePayload != null) {
+            onConsumeShareImagePayload()
+            triggerScreenshotIngest(
+                imageUri = pendingShareImagePayload.imageUri,
+                extraText = pendingShareImagePayload.extraText,
+                extraSubject = pendingShareImagePayload.extraSubject
+            )
         }
     }
 
@@ -260,8 +326,10 @@ fun WishlistFeedScreen(
                                 pasteUrlInput = it
                                 pasteError = null
                             },
-                            label = { Text("https://www.amazon.com.au/... or share to SillDocket") },
-                            singleLine = true,
+                            label = { Text("Paste product link or title + link (or share to SillDocket)") },
+                            singleLine = false,
+                            minLines = 1,
+                            maxLines = 3,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
@@ -277,7 +345,7 @@ fun WishlistFeedScreen(
                         SillDocketButton(
                             label = if (isFetchingLink) "Fetching Product Details..." else "Fetch & Create Post",
                             isSelected = isFetchingLink,
-                            enabled = !isFetchingLink,
+                            enabled = !isFetchingLink && !isScanningScreenshot,
                             onClick = {
                                 val extracted = SharedLinkExtractor.extract(pasteUrlInput)
                                 if (extracted == null) {
@@ -285,6 +353,17 @@ fun WishlistFeedScreen(
                                 } else {
                                     triggerLinkIngest(extracted.url, extracted.fallbackTitle)
                                 }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SillDocketButton(
+                            label = if (isScanningScreenshot) "Reading Screenshot (RAM Only)..." else "Scan Screenshot (RAM OCR)",
+                            isSelected = isScanningScreenshot,
+                            enabled = !isFetchingLink && !isScanningScreenshot,
+                            onClick = {
+                                screenshotPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -580,6 +659,7 @@ fun WishlistFeedScreen(
         WishlistPostComposerDialog(
             initialPost = editingPost,
             prefilledMetadata = prefilledMetadata,
+            onExtractScreenshotMetadata = onExtractScreenshotMetadata,
             onDismiss = {
                 composerOpen = false
                 editingPost = null
@@ -590,6 +670,7 @@ fun WishlistFeedScreen(
                 composerOpen = false
                 editingPost = null
                 prefilledMetadata = null
+                pasteUrlInput = ""
             }
         )
     }
@@ -646,8 +727,6 @@ private fun WishlistProductCard(
 ) {
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
-    val context = LocalContext.current
-    val imageLoader = remember(context) { SillDocketImageLoader.get(context) }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -659,29 +738,6 @@ private fun WishlistProductCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            post.imageUrl?.takeIf { WishlistValidators.isSafeWebUrl(it) }?.let { safeImg ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = bgColor,
-                    border = BorderStroke(1.dp, fgColor)
-                ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(safeImg)
-                            .crossfade(false)
-                            .build(),
-                        imageLoader = imageLoader,
-                        contentDescription = "${post.title} product image",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                }
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween

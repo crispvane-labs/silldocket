@@ -41,7 +41,6 @@ class ProductHtmlParserTest {
 
         assertEquals("Studio Monitor Headphones", result.title)
         assertEquals("AudioHouse AU", result.merchantName)
-        assertEquals("https://cdn.example.com.au/img/headphones.jpg", result.imageUrl)
         assertEquals("AUD 329.50", result.price?.formatDisplay())
         assertEquals("AUD", result.currencyCode)
         assertFalse(result.isPartialFallback)
@@ -49,7 +48,7 @@ class ProductHtmlParserTest {
     }
 
     @Test
-    fun extractsOpenGraphMetaTagsAndRejectsUnsafeImageUrl() {
+    fun extractsOpenGraphMetaTagsAndIgnoresImageTags() {
         val html = """
             <html>
               <head>
@@ -69,10 +68,9 @@ class ProductHtmlParserTest {
 
         assertEquals("Mechanical Keyboard 75%", result.title)
         assertEquals("KeyShop", result.merchantName)
-        assertNull(result.imageUrl)
         assertEquals("USD 189.00", result.price?.formatDisplay())
-        assertTrue(result.isPartialFallback)
-        assertNotNull(result.noticeMessage)
+        assertFalse(result.isPartialFallback)
+        assertNull(result.noticeMessage)
     }
 
     @Test
@@ -94,7 +92,6 @@ class ProductHtmlParserTest {
         assertEquals("Amazon", result.merchantName)
         assertEquals("AUD", result.currencyCode)
         assertNull(result.price)
-        assertNull(result.imageUrl)
         assertTrue(result.isPartialFallback)
         assertNotNull(result.noticeMessage)
     }
@@ -111,5 +108,28 @@ class ProductHtmlParserTest {
 
         assertNull(SharedLinkExtractor.extract("file:///etc/passwd"))
         assertNull(SharedLinkExtractor.extract("No link here at all"))
+    }
+
+    @Test
+    fun detectsEbayAkamaiSoftBlockAndSanitizesTrackingParams() {
+        val html = """
+            <html>
+              <head><title>Error Page | eBay</title></head>
+              <body><p>SORRY Something went wrong on our end</p></body>
+            </html>
+        """.trimIndent()
+
+        val result = ProductHtmlParser.parseHtml(
+            html = html,
+            finalUrl = "https://www.ebay.com.au/itm/237262829828?var=&mkevt=1&mkcid=16&ssuid=q_5a0z6drf6&media=COPY",
+            fallbackTitle = "Desk Lamp"
+        )
+
+        assertEquals("https://www.ebay.com.au/itm/237262829828", result.productUrl)
+        assertEquals("eBay", result.merchantName)
+        assertEquals("AUD", result.currencyCode)
+        assertEquals("Desk Lamp", result.title)
+        assertTrue(result.isPartialFallback)
+        assertTrue(result.noticeMessage.orEmpty().contains("Open Link in Browser"))
     }
 }
