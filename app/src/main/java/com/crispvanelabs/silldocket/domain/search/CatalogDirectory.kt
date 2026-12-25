@@ -33,12 +33,12 @@ object CatalogDirectory {
                     grouped[slug] = DirectoryEntry(
                         name = tag,
                         postCount = 1,
-                        latestUpdatedAtEpochMs = post.updatedAtEpochMs
+                        latestUpdatedAtEpochMs = post.createdAtEpochMs
                     )
                 } else {
                     grouped[slug] = existing.copy(
                         postCount = existing.postCount + 1,
-                        latestUpdatedAtEpochMs = maxOf(existing.latestUpdatedAtEpochMs, post.updatedAtEpochMs)
+                        latestUpdatedAtEpochMs = maxOf(existing.latestUpdatedAtEpochMs, post.createdAtEpochMs)
                     )
                 }
             }
@@ -61,12 +61,12 @@ object CatalogDirectory {
                 grouped[slug] = DirectoryEntry(
                     name = merchant,
                     postCount = 1,
-                    latestUpdatedAtEpochMs = post.updatedAtEpochMs
+                    latestUpdatedAtEpochMs = post.createdAtEpochMs
                 )
             } else {
                 grouped[slug] = existing.copy(
                     postCount = existing.postCount + 1,
-                    latestUpdatedAtEpochMs = maxOf(existing.latestUpdatedAtEpochMs, post.updatedAtEpochMs)
+                    latestUpdatedAtEpochMs = maxOf(existing.latestUpdatedAtEpochMs, post.createdAtEpochMs)
                 )
             }
         }

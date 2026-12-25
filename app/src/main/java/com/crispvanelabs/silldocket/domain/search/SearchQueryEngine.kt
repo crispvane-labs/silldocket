@@ -366,18 +366,23 @@ object SearchQueryEngine {
 
     private fun sortPinnedFirst(posts: List<WishlistPost>, sortOption: SortOption): List<WishlistPost> {
         val secondaryComparator: Comparator<WishlistPost> = when (sortOption) {
-            SortOption.RECENCY_NEWEST -> compareByDescending<WishlistPost> { it.updatedAtEpochMs }
-            SortOption.RECENCY_OLDEST -> compareBy<WishlistPost> { it.updatedAtEpochMs }
-            SortOption.TITLE_AZ -> compareBy<WishlistPost> { it.title.lowercase(Locale.ROOT) }
-            SortOption.TITLE_ZA -> compareByDescending<WishlistPost> { it.title.lowercase(Locale.ROOT) }
+            // Sort Recency by creation time so unpinning or editing an older post never hijacks newest order.
+            SortOption.RECENCY_NEWEST -> compareByDescending<WishlistPost> { it.createdAtEpochMs }
+                .thenByDescending { it.updatedAtEpochMs }
+                .thenBy { it.id }
+            SortOption.RECENCY_OLDEST -> compareBy<WishlistPost> { it.createdAtEpochMs }
+                .thenBy { it.updatedAtEpochMs }
+                .thenBy { it.id }
+            SortOption.TITLE_AZ -> compareBy<WishlistPost> { it.title.lowercase(Locale.ROOT) }.thenBy { it.id }
+            SortOption.TITLE_ZA -> compareByDescending<WishlistPost> { it.title.lowercase(Locale.ROOT) }.thenBy { it.id }
             SortOption.TARGET_DATE_NEWEST -> compareBy<WishlistPost, LocalDate?>(
                 nullsLast(reverseOrder())
-            ) { it.targetBuyDate }
-            SortOption.TARGET_DATE_OLDEST -> compareBy<WishlistPost, LocalDate?>(nullsLast()) { it.targetBuyDate }
-            SortOption.PRICE_LOW_HIGH -> compareBy<WishlistPost, BigDecimal?>(nullsLast()) { it.price?.toBigDecimal() }
+            ) { it.targetBuyDate }.thenBy { it.id }
+            SortOption.TARGET_DATE_OLDEST -> compareBy<WishlistPost, LocalDate?>(nullsLast()) { it.targetBuyDate }.thenBy { it.id }
+            SortOption.PRICE_LOW_HIGH -> compareBy<WishlistPost, BigDecimal?>(nullsLast()) { it.price?.toBigDecimal() }.thenBy { it.id }
             SortOption.PRICE_HIGH_LOW -> compareBy<WishlistPost, BigDecimal?>(
                 nullsLast(reverseOrder())
-            ) { it.price?.toBigDecimal() }
+            ) { it.price?.toBigDecimal() }.thenBy { it.id }
         }
         return posts.sortedWith(
             compareByDescending<WishlistPost> { it.isPinned }.then(secondaryComparator)

@@ -19,7 +19,7 @@ object HelpCatalog {
             id = "about",
             title = "About",
             summary = "Version, Markdown-first architecture, and brand notice.",
-            body = "SillDocket (v0.2.8) is a privacy-first, Markdown-first Android wishlist app. Every saved product link and its metadata, tags, target buy date, and User's Notes are stored as a single editable Markdown (.md) note in your Documents/SillDocket folder (or an alternate folder such as Google Drive with live bi-directional sync).\n\nPublic documentation & privacy pages: https://crispvanelabs.com/silldocket"
+            body = "SillDocket (v0.2.9) is a privacy-first, Markdown-first Android wishlist app. Every saved product link and its metadata, tags, target buy date, and User's Notes are stored as a single editable Markdown (.md) note in your Documents/SillDocket folder (or an alternate folder such as Google Drive with live bi-directional sync).\n\nPublic documentation & privacy pages: https://crispvanelabs.com/silldocket"
         ),
         HelpTopic(
             id = "features_usage",

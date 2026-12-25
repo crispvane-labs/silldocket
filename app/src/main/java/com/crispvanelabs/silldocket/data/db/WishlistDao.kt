@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 interface WishlistDao {
 
     @Transaction
-    @Query("SELECT * FROM wishlist_posts ORDER BY isPinned DESC, updatedAtEpochMs DESC")
+    @Query("SELECT * FROM wishlist_posts ORDER BY isPinned DESC, createdAtEpochMs DESC, updatedAtEpochMs DESC")
     fun observeAllPosts(): Flow<List<WishlistPostWithTags>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

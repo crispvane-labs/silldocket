@@ -135,6 +135,50 @@ class SearchQueryEngineTest {
     }
 
     @Test
+    fun recencySortUsesCreatedAtSoUnpinningOlderPostRestoresNewerListingToTop() {
+        val olderUnpinnedMouse = WishlistPost(
+            id = "mouse",
+            title = "Redragon M910-KS Wireless Gaming Mouse",
+            productUrl = "https://www.amazon.com.au/dp/B09HL67GPW",
+            merchantName = "Amazon",
+            price = null,
+            tags = listOf("mouse"),
+            targetBuyDate = null,
+            isPinned = false,
+            createdAtEpochMs = 1_000L,
+            updatedAtEpochMs = 9_999L // bumped when unpinned
+        )
+        val newerPoetryBook = WishlistPost(
+            id = "book",
+            title = "Rare 1928 Chinese Thread Bound Women Poetry Book",
+            productUrl = "https://ebay.io/m/RB1Hnj",
+            merchantName = "eBay",
+            price = PriceMoney.parse("153.95", "USD"),
+            tags = emptyList(),
+            targetBuyDate = null,
+            isPinned = false,
+            createdAtEpochMs = 5_000L,
+            updatedAtEpochMs = 5_000L
+        )
+
+        val oldest = SearchQueryEngine.applySearchFilterAndSort(
+            listOf(olderUnpinnedMouse, newerPoetryBook),
+            "",
+            FilterState(),
+            SortOption.RECENCY_OLDEST
+        )
+        assertEquals(listOf("mouse", "book"), oldest.map { it.id })
+
+        val newest = SearchQueryEngine.applySearchFilterAndSort(
+            listOf(olderUnpinnedMouse, newerPoetryBook),
+            "",
+            FilterState(),
+            SortOption.RECENCY_NEWEST
+        )
+        assertEquals(listOf("book", "mouse"), newest.map { it.id })
+    }
+
+    @Test
     fun hasUserNotesFilterAndMalformedQueriesHandleGracefully() {
         val notesOnly = SearchQueryEngine.applySearchFilterAndSort(
             allPosts,
