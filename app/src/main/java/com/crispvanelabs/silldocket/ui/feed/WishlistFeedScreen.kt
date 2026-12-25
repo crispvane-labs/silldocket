@@ -110,7 +110,6 @@ fun WishlistFeedScreen(
     var sortOption by remember { mutableStateOf(SortOption.RECENCY_NEWEST) }
     var filterState by remember { mutableStateOf(FilterState()) }
     var sortPanelExpanded by remember { mutableStateOf(false) }
-    var filterPanelExpanded by remember { mutableStateOf(false) }
 
     var composerOpen by remember { mutableStateOf(false) }
     var editingPost by remember { mutableStateOf<WishlistPost?>(null) }
@@ -122,9 +121,6 @@ fun WishlistFeedScreen(
     }
     val availableMerchants = remember(posts) {
         posts.map { it.merchantName }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.sortedBy { it.lowercase(Locale.ROOT) }
-    }
-    val availableCurrencies = remember(posts) {
-        posts.mapNotNull { it.price?.currencyCode }.distinct().sorted()
     }
     val pinnedCount = remember(posts) { posts.count { it.isPinned } }
 
@@ -419,7 +415,7 @@ fun WishlistFeedScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Search, Sort & Filter",
+                            text = "Search & Sort",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = fgColor
@@ -442,9 +438,11 @@ fun WishlistFeedScreen(
                             colors = textFieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             SillDocketButton(
                                 label = "Search",
@@ -452,23 +450,10 @@ fun WishlistFeedScreen(
                                 onClick = {
                                     activeSearchQuery = searchInput.trim()
                                     keyboardController?.hide()
-                                }
-                            )
-                            SillDocketButton(
-                                label = "Sort: ${sortOption.displayLabel}",
-                                isSelected = sortPanelExpanded,
-                                onClick = {
-                                    sortPanelExpanded = !sortPanelExpanded
-                                    if (sortPanelExpanded) filterPanelExpanded = false
-                                }
-                            )
-                            SillDocketButton(
-                                label = if (filterState.isEmpty) "Filters" else "Filters (${filterState.activeFilterCount})",
-                                isSelected = filterPanelExpanded || !filterState.isEmpty,
-                                onClick = {
-                                    filterPanelExpanded = !filterPanelExpanded
-                                    if (filterPanelExpanded) sortPanelExpanded = false
-                                }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
                             )
                             if (searchInput.isNotBlank() || activeSearchQuery.isNotBlank() || !filterState.isEmpty) {
                                 SillDocketButton(
@@ -477,9 +462,37 @@ fun WishlistFeedScreen(
                                         searchInput = ""
                                         activeSearchQuery = ""
                                         filterState = FilterState()
-                                    }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
                                 )
                             }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SillDocketButton(
+                                label = "Sort: ${sortOption.displayLabel}",
+                                isSelected = sortPanelExpanded,
+                                onClick = { sortPanelExpanded = !sortPanelExpanded },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                            SillDocketButton(
+                                label = "Has User's Notes",
+                                isSelected = filterState.hasUserNotesOnly,
+                                onClick = {
+                                    filterState = filterState.copy(hasUserNotesOnly = !filterState.hasUserNotesOnly)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
                         }
 
                         if (sortPanelExpanded) {
@@ -500,61 +513,6 @@ fun WishlistFeedScreen(
                                         isSelected = sortOption == option,
                                         onClick = { sortOption = option }
                                     )
-                                }
-                            }
-                        }
-
-                        if (filterPanelExpanded) {
-                            HorizontalDivider(thickness = 1.dp, color = fgColor)
-                            Text(
-                                text = "Quick Filters",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = fgColor
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                SillDocketButton(
-                                    label = "Pinned only",
-                                    isSelected = filterState.pinnedOnly,
-                                    onClick = { filterState = filterState.copy(pinnedOnly = !filterState.pinnedOnly) }
-                                )
-                                SillDocketButton(
-                                    label = "Has User's Notes",
-                                    isSelected = filterState.hasUserNotesOnly,
-                                    onClick = { filterState = filterState.copy(hasUserNotesOnly = !filterState.hasUserNotesOnly) }
-                                )
-                                SillDocketButton(
-                                    label = "Has target date",
-                                    isSelected = filterState.hasTargetDateOnly,
-                                    onClick = { filterState = filterState.copy(hasTargetDateOnly = !filterState.hasTargetDateOnly) }
-                                )
-                            }
-
-                            if (availableCurrencies.isNotEmpty()) {
-                                Text(
-                                    text = "Currencies",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = fgColor
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    availableCurrencies.forEach { code ->
-                                        val selected = code in filterState.selectedCurrencies
-                                        SillDocketButton(
-                                            label = code,
-                                            isSelected = selected,
-                                            onClick = {
-                                                val updated = if (selected) filterState.selectedCurrencies - code else filterState.selectedCurrencies + code
-                                                filterState = filterState.copy(selectedCurrencies = updated)
-                                            }
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -616,12 +574,12 @@ fun WishlistFeedScreen(
                                 color = fgColor
                             )
                             Text(
-                                text = "No posts matched your current search query or active filters.",
+                                text = "No posts matched your current search query or active selection.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = fgColor
                             )
                             SillDocketButton(
-                                label = "Clear Search & Filters",
+                                label = "Clear All",
                                 onClick = {
                                     searchInput = ""
                                     activeSearchQuery = ""

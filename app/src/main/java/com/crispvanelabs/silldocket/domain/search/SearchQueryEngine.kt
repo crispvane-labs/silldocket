@@ -349,7 +349,6 @@ object SearchQueryEngine {
     private fun matchesFilter(post: WishlistPost, filter: FilterState): Boolean {
         if (filter.pinnedOnly && !post.isPinned) return false
         if (filter.hasUserNotesOnly && post.userNotes.isBlank()) return false
-        if (filter.hasTargetDateOnly && post.targetBuyDate == null) return false
 
         if (filter.selectedTags.isNotEmpty()) {
             val postTagsLower = post.tags.map { it.lowercase(Locale.ROOT) }.toSet()
@@ -359,12 +358,6 @@ object SearchQueryEngine {
         }
         if (filter.selectedMerchants.isNotEmpty()) {
             if (filter.selectedMerchants.none { it.equals(post.merchantName, ignoreCase = true) }) {
-                return false
-            }
-        }
-        if (filter.selectedCurrencies.isNotEmpty()) {
-            val code = post.price?.currencyCode ?: return false
-            if (filter.selectedCurrencies.none { it.equals(code, ignoreCase = true) }) {
                 return false
             }
         }

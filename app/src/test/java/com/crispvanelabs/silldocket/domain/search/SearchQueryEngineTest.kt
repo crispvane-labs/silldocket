@@ -135,14 +135,22 @@ class SearchQueryEngineTest {
     }
 
     @Test
-    fun multiFacetFiltersAndMalformedQueriesHandleGracefully() {
-        val filtered = SearchQueryEngine.applySearchFilterAndSort(
+    fun hasUserNotesFilterAndMalformedQueriesHandleGracefully() {
+        val notesOnly = SearchQueryEngine.applySearchFilterAndSort(
             allPosts,
             "",
-            FilterState(selectedTags = setOf("desk"), selectedCurrencies = setOf("USD")),
+            FilterState(hasUserNotesOnly = true),
             SortOption.RECENCY_NEWEST
         )
-        assertEquals(listOf("3"), filtered.map { it.id })
+        assertEquals(listOf("1", "2"), notesOnly.map { it.id })
+
+        val tagAndNotes = SearchQueryEngine.applySearchFilterAndSort(
+            allPosts,
+            "",
+            FilterState(selectedTags = setOf("desk"), hasUserNotesOnly = true),
+            SortOption.RECENCY_NEWEST
+        )
+        assertEquals(listOf("2"), tagAndNotes.map { it.id })
 
         val tolerant = SearchQueryEngine.applySearchFilterAndSort(
             allPosts,

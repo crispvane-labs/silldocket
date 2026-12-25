@@ -14,18 +14,14 @@ enum class SortOption(val displayLabel: String) {
 data class FilterState(
     val selectedTags: Set<String> = emptySet(),
     val selectedMerchants: Set<String> = emptySet(),
-    val selectedCurrencies: Set<String> = emptySet(),
     val pinnedOnly: Boolean = false,
-    val hasUserNotesOnly: Boolean = false,
-    val hasTargetDateOnly: Boolean = false
+    val hasUserNotesOnly: Boolean = false
 ) {
     val activeFilterCount: Int
         get() = selectedTags.size +
             selectedMerchants.size +
-            selectedCurrencies.size +
             (if (pinnedOnly) 1 else 0) +
-            (if (hasUserNotesOnly) 1 else 0) +
-            (if (hasTargetDateOnly) 1 else 0)
+            (if (hasUserNotesOnly) 1 else 0)
 
     val isEmpty: Boolean
         get() = activeFilterCount == 0
